@@ -504,8 +504,8 @@ const handleProductClick = (product) => {
 // 編輯產品
 const editProduct = (product) => {
   editingProductId.value = product._id
-  // ProductFormModal 會自己從產品資料中獲取分類資訊，所以傳入空物件即可
-  categoryDataForModal.value = { _id: '', name: '', subCategories: [] }
+  // 未傳 categoryData 時，ProductFormModal 會透過 hierarchy API 自行補齊分類下拉
+  categoryDataForModal.value = null
   showProductModal.value = true
 }
 

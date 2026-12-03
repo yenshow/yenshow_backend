@@ -695,6 +695,7 @@ import { useLanguage } from '@/composables/useLanguage'
 import { useFormValidation } from '@/composables/useFormValidation'
 import { useProductsStore } from '@/stores/models/products'
 import { useThemeClass } from '@/composables/useThemeClass'
+import { useApi } from '@/composables/axios'
 import LanguageSwitcher from '@/components/common/languageSwitcher.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 
@@ -709,8 +710,7 @@ const props = defineProps({
   },
   categoryData: {
     type: Object,
-    required: true,
-    default: () => ({ _id: '', name: '', subCategories: [] }),
+    default: null,
   },
 })
 
@@ -720,6 +720,7 @@ const emit = defineEmits(['update:visible', 'submit-success', 'close'])
 const { getLocalizedField } = useLanguage()
 const { validateRequired, errors: validationErrors, clearErrors, setError } = useFormValidation()
 const productsStore = useProductsStore()
+const { hierarchyApi } = useApi()
 
 // 獲取主題相關工具
 const { cardClass, inputClass, conditionalClass } = useThemeClass()
@@ -793,6 +794,8 @@ const videosModified = ref(false)
 
 // 相關數據
 const specifications = ref([])
+// 搜尋等入口未傳 categoryData 時，由 hierarchy API 補齊的分類樹
+const resolvedCategoryData = ref(null)
 
 // 語言切換狀態
 const featureLanguage = ref('TW')
@@ -804,9 +807,63 @@ const batchFeaturesText = ref('')
 
 // ===== 計算屬性 (用於獲取子分類) =====
 const subCategories = computed(() => {
-  const extractedSubCats = props.categoryData?.subCategories || []
-  return extractedSubCats
+  return (
+    resolvedCategoryData.value?.subCategories ||
+    props.categoryData?.subCategories ||
+    []
+  )
 })
+
+/**
+ * 將 ObjectId / populated 物件正規成字串 ID
+ */
+const normalizeEntityId = (value) => {
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'object' && value._id != null) return String(value._id)
+  return String(value)
+}
+
+/**
+ * 當父層未提供 categoryData 時，依產品規格向上解析並載入分類子樹
+ */
+const resolveCategoryHierarchy = async (fetchedProductData) => {
+  const specId = normalizeEntityId(fetchedProductData.specifications)
+  if (!specId) {
+    throw new Error('產品缺少規格資訊，無法解析分類階層')
+  }
+
+  const parentPath = await hierarchyApi.getParentHierarchy('specifications', specId)
+  const categoryEntry = Array.isArray(parentPath)
+    ? parentPath.find((entry) => entry.type === 'categories')
+    : null
+  const subCategoryEntry = Array.isArray(parentPath)
+    ? parentPath.find((entry) => entry.type === 'subCategories')
+    : null
+
+  const categoryId = normalizeEntityId(categoryEntry?.item?._id || categoryEntry?.item)
+  const subCategoryId = normalizeEntityId(subCategoryEntry?.item?._id || subCategoryEntry?.item)
+
+  if (!categoryId) {
+    throw new Error('無法從規格解析所屬分類')
+  }
+
+  const categoryTree = await hierarchyApi.getSubHierarchy('categories', categoryId, {
+    includeDetail: true,
+    maxDepth: 3,
+  })
+
+  if (!categoryTree) {
+    throw new Error('無法載入分類子階層')
+  }
+
+  resolvedCategoryData.value = categoryTree
+
+  return {
+    subCategoriesId: subCategoryId,
+    specificationsId: specId,
+  }
+}
 
 // ===== 資料載入方法 =====
 
@@ -823,7 +880,9 @@ const handleSubCategoriesChange = () => {
   }
 
   // Find the selected subcategory object from the computed list
-  const selectedSubCat = subCategories.value.find((sc) => sc._id === form.value.subCategoriesId)
+  const selectedSubCat = subCategories.value.find(
+    (sc) => normalizeEntityId(sc._id) === normalizeEntityId(form.value.subCategoriesId),
+  )
 
   if (selectedSubCat && selectedSubCat.specifications) {
     specifications.value = selectedSubCat.specifications
@@ -1176,6 +1235,9 @@ const resetForm = () => {
 
   // Reset specifications list (will be repopulated on subCat change or load)
   specifications.value = []
+
+  // Clear hierarchy resolved from API (search / missing categoryData path)
+  resolvedCategoryData.value = null
 }
 
 // ===== 輔助方法 =====
@@ -1202,9 +1264,11 @@ function getSpecificationName(specification) {
 watch(
   () => props.visible,
   async (newValue) => {
-    if (newValue) {
-      await loadProductData()
+    if (!newValue) {
+      resolvedCategoryData.value = null
+      return
     }
+    await loadProductData()
   },
   { immediate: true }, // Run immediately if modal starts visible
 )
@@ -1222,6 +1286,8 @@ watch(uploadProgress, (newVal) => {
 // onMounted(() => { ... })
 
 async function loadProductData() {
+  resolvedCategoryData.value = null
+
   if (!isEditing.value || !props.productId) {
     // If creating a new product, pre-select first subcategory and its specs if available
     if (subCategories.value.length > 0 && !form.value.subCategoriesId) {
@@ -1240,18 +1306,17 @@ async function loadProductData() {
     const fetchedProductData = await productsStore.fetchProductById(props.productId)
     if (!fetchedProductData) throw new Error('無法載入產品數據')
 
-    // fetchedProductData 僅用於填充表單，不再暫存本地副本
-
     let foundSubCatId = ''
     let foundSpecId = ''
+    const propSubCats = props.categoryData?.subCategories || []
 
-    if (props.categoryData?.subCategories) {
-      for (const subCat of props.categoryData.subCategories) {
+    if (propSubCats.length > 0) {
+      for (const subCat of propSubCats) {
         if (subCat.specifications) {
           for (const spec of subCat.specifications) {
             if (spec.products && spec.products.some((p) => p._id === props.productId)) {
-              foundSubCatId = subCat._id
-              foundSpecId = spec._id
+              foundSubCatId = normalizeEntityId(subCat._id)
+              foundSpecId = normalizeEntityId(spec._id)
               console.log(
                 `[ProductFormModal] Found product ${props.productId} under SubCategory ${foundSubCatId} and Specification ${foundSpecId}`,
               )
@@ -1264,21 +1329,34 @@ async function loadProductData() {
     }
 
     if (!foundSubCatId || !foundSpecId) {
-      console.warn(
-        `[ProductFormModal] Product ID ${props.productId} not found within props.categoryData. Using data from fetched product itself for parent IDs. This might be inaccurate if hierarchy changed.`,
-      )
-      foundSubCatId = fetchedProductData.subCategoriesId || ''
-      foundSpecId = fetchedProductData.specifications || ''
+      if (propSubCats.length === 0) {
+        // 搜尋等入口未提供 categoryData：用 hierarchy API 自行補齊
+        try {
+          const resolved = await resolveCategoryHierarchy(fetchedProductData)
+          foundSubCatId = resolved.subCategoriesId
+          foundSpecId = resolved.specificationsId
+        } catch (resolveError) {
+          console.error(
+            `[ProductFormModal] Failed to resolve category hierarchy for product ${props.productId}:`,
+            resolveError,
+          )
+          foundSubCatId = normalizeEntityId(fetchedProductData.subCategoriesId)
+          foundSpecId = normalizeEntityId(fetchedProductData.specifications)
+        }
+      } else {
+        console.warn(
+          `[ProductFormModal] Product ID ${props.productId} not found within props.categoryData. Using data from fetched product itself for parent IDs.`,
+        )
+        foundSubCatId = normalizeEntityId(fetchedProductData.subCategoriesId)
+        foundSpecId = normalizeEntityId(fetchedProductData.specifications)
+      }
+
       if (!foundSubCatId || !foundSpecId) {
-        // If still not found, it's a more critical issue or data inconsistency.
         console.error(
           `Critical: Parent IDs for product ${props.productId} could not be determined either from hierarchy or product data.`,
         )
-        // Set to empty to prevent potential errors with dropdowns, user must select.
-        // formError.value = `警告：無法確定產品的分類層級，請手動選擇。`;
       }
     }
-    // END of finding parent IDs logic
 
     // Populate form with a combination of initial state, fetched data, and determined hierarchy IDs
     form.value = {
@@ -1315,12 +1393,16 @@ async function loadProductData() {
 
     // Populate specifications dropdown based on the determined subCategoriesId
     if (form.value.subCategoriesId) {
-      const selectedSubCat = subCategories.value.find((sc) => sc._id === form.value.subCategoriesId)
+      const selectedSubCat = subCategories.value.find(
+        (sc) => normalizeEntityId(sc._id) === form.value.subCategoriesId,
+      )
       specifications.value = selectedSubCat?.specifications || []
       // Ensure the form.value.specifications (which is foundSpecId) is valid within this list
       if (
         form.value.specifications &&
-        !specifications.value.some((s) => s._id === form.value.specifications)
+        !specifications.value.some(
+          (s) => normalizeEntityId(s._id) === form.value.specifications,
+        )
       ) {
         console.warn(
           `Product's saved specification ID ${form.value.specifications} not found in the list for subCategory ${form.value.subCategoriesId}. Resetting.`,
