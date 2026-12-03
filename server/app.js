@@ -253,18 +253,21 @@ const configureRoutes = (app) => {
 		"/storage",
 		signedStorageDownloadMiddleware,
 		express.static(path.join(process.env.FILES_ROOT || "/app/storage"), {
-			maxAge: "1d", // 靜態資源快取 1 天
-			setHeaders: (res, path) => {
+			// 檔名已含唯一後綴，可安心長快取；換圖會產生新 URL，不會卡舊圖
+			maxAge: "7d",
+			etag: true,
+			lastModified: true,
+			setHeaders: (res, filePath) => {
 				// 根據文件類型設置不同的快取策略
-				if (path.endsWith(".pdf")) {
+				if (filePath.endsWith(".pdf")) {
 					// PDF 文件快取時間較長
 					// 若為受保護的 signed PDF，Cache 控制會由 signedStorageDownloadMiddleware 設定成 private/no-store
 					if (!res.locals.signedProtectedPdf) {
-						res.setHeader("Cache-Control", "public, max-age=604800"); // 7 天
+						res.setHeader("Cache-Control", "public, max-age=604800, immutable"); // 7 天
 					}
-				} else if (path.match(/\.(jpg|jpeg|png|gif|webp)$/i)) {
-					// 圖片快取時間適中
-					res.setHeader("Cache-Control", "public, max-age=86400"); // 1 天
+				} else if (filePath.match(/\.(jpg|jpeg|png|gif|webp)$/i)) {
+					// 圖片 URL 唯一，允許長期快取
+					res.setHeader("Cache-Control", "public, max-age=604800, immutable"); // 7 天
 				} else {
 					// 其他檔案快取時間較短
 					res.setHeader("Cache-Control", "public, max-age=3600"); // 1 小時

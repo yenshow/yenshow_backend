@@ -348,6 +348,7 @@
                 />
               </svg>
               <p class="pl-1">點擊上傳圖片</p>
+              <p class="text-xs mt-1 opacity-70">上傳新圖會取代現有示圖；一次可選多張</p>
             </div>
             <input
               ref="imageInputRef"
@@ -1438,13 +1439,22 @@ const triggerVideoInput = () => videoInputRef.value?.click()
 
 const handleImageFiles = (event) => {
   const files = Array.from(event.target.files)
+  if (!files.length) return
+
+  // 換圖語意：選了新檔就取代現有示圖，避免 images[0] 仍指向舊圖
+  form.value.images = []
+  imageFiles.value.forEach((file) => {
+    if (file.previewUrl) URL.revokeObjectURL(file.previewUrl)
+  })
+  imageFiles.value = []
+
   files.forEach((file) => {
     const fileWithPreview = Object.assign(file, {
       previewUrl: URL.createObjectURL(file),
     })
     imageFiles.value.push(fileWithPreview)
   })
-  imagesModified.value = true // 標記為已修改
+  imagesModified.value = true
   if (imageInputRef.value) imageInputRef.value.value = ''
 }
 

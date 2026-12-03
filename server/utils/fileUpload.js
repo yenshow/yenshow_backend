@@ -208,33 +208,46 @@ class FileUpload {
 	}
 
 	/**
-	 * 生成檔案名
+	 * 產生短唯一後綴，避免同名覆寫與瀏覽器/CDN 快取舊檔
+	 * @returns {String}
+	 */
+	_createUniqueSuffix() {
+		return `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+	}
+
+	/**
+	 * 生成檔案名（每次上傳皆唯一，URL 變更即可繞過快取）
 	 * @param {String} originalName - 原始檔案名
 	 * @param {String} prefix - 檔案名前綴
 	 * @param {Object} options - 額外選項
 	 * @returns {String} 檔案名
 	 */
 	generateUniqueFileName(originalName, prefix = "", options = {}) {
-		const ext = path.extname(originalName);
+		const ext = (path.extname(originalName) || "").toLowerCase();
+		const uniqueSuffix = this._createUniqueSuffix();
 
-		// 如果是產品檔案且有產品代碼，使用標準化命名
-		if (options.productCode && (options.fileType === "documents" || options.fileType === "images")) {
+		// 產品檔案：以產品代碼為主體，並附上唯一後綴
+		if (options.productCode && (options.fileType === "documents" || options.fileType === "images" || options.fileType === "videos")) {
 			const productCode = this.extractProductCode(options.productCode);
 
 			if (options.fileType === "images") {
-				// 圖片：只需要產品代碼，不需要語系、類型後綴和序號
-				return `${productCode}${ext}`;
-			} else {
-				// 文件：需要語系後綴和序號
-				const langSuffix = options.lang ? `_${options.lang}` : "";
-				return `${productCode}_DataSheet${langSuffix}${ext}`;
+				const indexPart = Number.isInteger(options.index) ? `_${options.index}` : "";
+				return `${productCode}_${uniqueSuffix}${indexPart}${ext}`;
 			}
+
+			if (options.fileType === "videos") {
+				const indexPart = Number.isInteger(options.index) ? `_${options.index}` : "";
+				return `${productCode}_video_${uniqueSuffix}${indexPart}${ext}`;
+			}
+
+			const langSuffix = options.lang ? `_${options.lang}` : "";
+			return `${productCode}_DataSheet${langSuffix}_${uniqueSuffix}${ext}`;
 		}
 
-		// 其他檔案使用原始邏輯
-		const baseName = path.basename(originalName, ext);
+		// 其他實體資產同樣加上唯一後綴，避免同名互相覆蓋
+		const baseName = path.basename(originalName, path.extname(originalName));
 		const sanitizedBaseName = this.sanitizeFileName(baseName);
-		return `${prefix ? prefix + "_" : ""}${sanitizedBaseName}${ext}`;
+		return `${prefix ? prefix + "_" : ""}${sanitizedBaseName}_${uniqueSuffix}${ext}`;
 	}
 
 	/**
