@@ -710,7 +710,7 @@ const props = defineProps({
   },
   categoryData: {
     type: Object,
-    default: null,
+    default: () => ({ _id: '', name: '', subCategories: [] }),
   },
 })
 

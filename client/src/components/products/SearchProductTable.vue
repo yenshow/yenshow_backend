@@ -105,7 +105,15 @@
         class="grid grid-cols-5 justify-items-center items-center py-3 group"
       >
         <!-- 產品欄 -->
-        <div class="flex items-center w-full px-4 lg:px-6 justify-start">
+        <div
+          class="flex items-center w-full px-4 lg:px-6 justify-start cursor-pointer"
+          role="button"
+          tabindex="0"
+          :aria-label="`查看產品 ${formatProductModel(product)}`"
+          @click="handleProductClick(product)"
+          @keydown.enter="handleProductClick(product)"
+          @keydown.space.prevent="handleProductClick(product)"
+        >
           <img
             :src="
               product?.images && product.images.length > 0 ? product.images[0] : '/placeholder.jpg'
@@ -309,7 +317,6 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
 import { useNotifications } from '@/composables/notificationCenter'
 import { useLanguage } from '@/composables/useLanguage'
 import { useLanguageStore } from '@/stores/core/languageStore'
@@ -332,7 +339,6 @@ const props = defineProps({
 
 const emit = defineEmits(['product-clicked', 'product-deleted', 'product-updated'])
 
-const router = useRouter()
 const notify = useNotifications()
 const { getLocalizedField } = useLanguage()
 const languageStore = useLanguageStore()
@@ -373,7 +379,8 @@ const currentSort = ref(sortOptions.value[0].value)
 // 編輯產品相關
 const showProductModal = ref(false)
 const editingProductId = ref('')
-const categoryDataForModal = ref(null)
+// 搜尋入口不帶分類樹；空物件由 ProductFormModal 透過 hierarchy API 自行補齊
+const categoryDataForModal = ref({ _id: '', name: '', subCategories: [] })
 
 // 刪除產品相關
 const deleting = ref(false)
@@ -387,16 +394,6 @@ const formatProductModel = (product) => {
     (product?.code && product.code.toString()) ||
     ''
   return source.replace('-', ' ')
-}
-
-// 獲取系列名稱
-const getSeriesName = (product) => {
-  const seriesId = product.series?._id || product.series
-  if (seriesId && seriesStore.items.length > 0) {
-    const series = seriesStore.items.find((s) => s._id === seriesId)
-    return getLocalizedField(series, 'name', series?.code || '', 'TW')
-  }
-  return ''
 }
 
 // =====================================================
@@ -504,8 +501,8 @@ const handleProductClick = (product) => {
 // 編輯產品
 const editProduct = (product) => {
   editingProductId.value = product._id
-  // 未傳 categoryData 時，ProductFormModal 會透過 hierarchy API 自行補齊分類下拉
-  categoryDataForModal.value = null
+  // 搜尋頁無完整分類樹；傳空物件，ProductFormModal 會透過 hierarchy API 自行補齊
+  categoryDataForModal.value = { _id: '', name: '', subCategories: [] }
   showProductModal.value = true
 }
 

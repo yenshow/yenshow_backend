@@ -75,7 +75,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSearchStore } from '@/stores/core/searchStore'
 import { useSeriesStore } from '@/stores/models/series'
@@ -96,9 +96,6 @@ const { loading: initLoading, initialize } = usePageInitialization()
 
 // 從路由查詢參數獲取搜尋關鍵字
 const searchKeyword = computed(() => route.query.q || '')
-
-// 搜尋結果 - 直接使用 store 的結果（已經是響應式的）
-const searchResults = computed(() => searchStore.results)
 
 // 結合初始化和搜尋的 loading 狀態
 const isLoading = computed(() => {
