@@ -22,12 +22,27 @@ export const pruneExpiredTokens = (tokens = []) => {
 };
 
 /**
- * 清過期後再依上限裁切，只保留最新的有效 token
+ * 清過期後再依上限裁切，只保留最新的有效 token。
+ * purpose=bot-permanent 的長期機器人 JWT 一律保留，不受上限裁切。
  */
 export const sanitizeTokens = (tokens = [], maxActive = MAX_ACTIVE_TOKENS) => {
 	const validTokens = pruneExpiredTokens(tokens);
-	if (validTokens.length <= maxActive) return validTokens;
-	return validTokens.slice(-maxActive);
+	const botTokens = [];
+	const sessionTokens = [];
+
+	for (const token of validTokens) {
+		try {
+			const payload = jwt.decode(token);
+			if (payload?.purpose === "bot-permanent") botTokens.push(token);
+			else sessionTokens.push(token);
+		} catch {
+			sessionTokens.push(token);
+		}
+	}
+
+	const keptSessions =
+		sessionTokens.length <= maxActive ? sessionTokens : sessionTokens.slice(-maxActive);
+	return [...botTokens, ...keptSessions];
 };
 
 /**
