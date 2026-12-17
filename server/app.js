@@ -119,6 +119,7 @@ const configureApp = () => {
 			"x-api-key",
 			"x-api-secret",
 			"X-App-Context",
+			"X-License-Test-Mode",
 			"X-Line-User-Id",
 			"X-Crm-Actor-Account",
 			"X-Crm-Actor-Role",

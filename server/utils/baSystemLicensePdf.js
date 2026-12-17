@@ -3,7 +3,12 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { transliterate } from "transliteration";
-import { getFeatureUnit, normalizeFeatureKey } from "../constants/baLicenseFeatures.js";
+import {
+	POINTS_POOL_KEY,
+	getFeatureUnit,
+	hasPointsPoolConsumer,
+	normalizeFeatureKey
+} from "../constants/baLicenseFeatures.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const NOTO_PATH = path.join(__dirname, "../fonts/NotoSansTC-Regular.otf");
@@ -38,22 +43,26 @@ const FEATURE_LABELS_EN = {
 
 const featureLabelEn = (k) => FEATURE_LABELS_EN[normalizeFeatureKey(k)] || normalizeFeatureKey(k);
 
+const fmtQuotaNumber = (n, suffix) =>
+	typeof n === "number" && Number.isFinite(n) ? `${n} ${suffix}` : null;
+
+/** 共用點數池上限（缺 points_pool＝Unlimited） */
+const formatPointsPoolCell = (quotas) =>
+	fmtQuotaNumber(quotas?.[POINTS_POOL_KEY]?.maxPoints, "points") || "Unlimited";
+
 const formatQuotaCell = (featureKey, quotas) => {
 	const key = normalizeFeatureKey(featureKey);
 	const q = quotas?.[key] ?? quotas?.[featureKey];
-	if (q == null || typeof q !== "object" || Array.isArray(q)) return "Unlimited";
-	const unit = getFeatureUnit(key);
-	const fmt = (n, suffix) =>
-		typeof n === "number" && Number.isFinite(n) ? `${n} ${suffix}` : null;
-	if (unit === "both") {
-		const devices = fmt(q.maxDevices, "devices");
-		const points = fmt(q.maxPoints, "points");
-		if (!devices && !points) return "Unlimited";
-		if (devices && points) return `${devices} / ${points}`;
-		return devices || points;
+	const isObject = q != null && typeof q === "object" && !Array.isArray(q);
+	// 池成員：點數計入共用池（舊格式尚未換算者仍顯示其舊上限）
+	if (getFeatureUnit(key) === "pool") {
+		return (isObject && fmtQuotaNumber(q.maxDevices, "points (legacy)")) || "Shared points pool";
 	}
-	if (unit === "points") return fmt(q.maxDevices, "points") || "Unlimited";
-	return fmt(q.maxDevices, "devices") || "Unlimited";
+	if (!isObject) return "Unlimited";
+	const devices = fmtQuotaNumber(q.maxDevices, "devices");
+	const legacyPoints = key === "elevator" ? fmtQuotaNumber(q.maxPoints, "points (legacy)") : null;
+	if (devices && legacyPoints) return `${devices} / ${legacyPoints}`;
+	return devices || legacyPoints || "Unlimited";
 };
 
 const resolveBodyFontName = (doc) => {
@@ -99,7 +108,7 @@ const safeCustomerNameForPdf = (name, bodyFont) => {
  * @param {"Basal"|"Expanded"} payload.licenseTypeLabel
  * @param {"central"|"construction"} [payload.deploymentProfile]
  * @param {string[]} payload.features
- * @param {Record<string, { maxDevices?: number|null }>|null|undefined} payload.quotas
+ * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（含 points_pool.maxPoints）
  * @returns {Promise<Buffer>}
  */
 export const buildBaSystemLicensePdfBuffer = (payload) =>
@@ -326,11 +335,24 @@ export const buildBaSystemLicensePdfBuffer = (payload) =>
 			const quotaRows =
 				featList.length === 0
 					? [{ mid: "-", right: "-" }]
-					: featList.map((k) => ({
-							mid: featureLabelEn(k),
-							right: formatQuotaCell(k, quotas)
-						}));
-			renderThreeColSection("Features & Quotas (Devices/Points)", quotaRows);
+					: [
+							...featList.map((k) => ({
+								mid: featureLabelEn(k),
+								right: formatQuotaCell(k, quotas)
+							})),
+							...(hasPointsPoolConsumer(featList)
+								? [
+										{
+											mid:
+												licenseTypeLabel === "Expanded"
+													? "Shared Points Pool (Additional)"
+													: "Shared Points Pool",
+											right: formatPointsPoolCell(quotas)
+										}
+									]
+								: [])
+						];
+			renderThreeColSection("Features & Quotas (Devices / Shared Points Pool)", quotaRows);
 
 			const appRows =
 				featList.length === 0

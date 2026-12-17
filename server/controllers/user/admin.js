@@ -240,6 +240,9 @@ const applicantFromRequester = (req) => {
 	return a;
 };
 
+const isLicenseTestRequest = (req) =>
+	["development", "test"].includes(process.env.NODE_ENV) && req.get("X-License-Test-Mode") === "true";
+
 /**
  * 獲取授權列表（預設僅回傳主 LK，附帶副 LK 資訊）
  */
@@ -247,6 +250,7 @@ export const getLicenses = async (req, res, next) => {
 	try {
 		const { status, product, sort = "-createdAt", includeExtensions } = req.query;
 		const filter = {};
+		const attachmentRequired = !isLicenseTestRequest(req);
 
 		if (status) filter.status = status;
 		if (product) filter.product = product;
@@ -258,7 +262,7 @@ export const getLicenses = async (req, res, next) => {
 
 		const staffAcc = getStaffApplicantAccount(req);
 		if (staffAcc !== null && !staffAcc) {
-			return successResponse(res, StatusCodes.OK, "獲取授權列表成功", { licenses: [] });
+			return successResponse(res, StatusCodes.OK, "獲取授權列表成功", { licenses: [], attachmentRequired });
 		}
 		if (staffAcc) {
 			filter.applicant = staffAcc;
@@ -271,7 +275,7 @@ export const getLicenses = async (req, res, next) => {
 			await attachExtensionsToMainLicenses(licenses, staffAcc);
 		}
 
-		return successResponse(res, StatusCodes.OK, "獲取授權列表成功", { licenses });
+		return successResponse(res, StatusCodes.OK, "獲取授權列表成功", { licenses, attachmentRequired });
 	} catch (error) {
 		next(error);
 	}
@@ -401,7 +405,8 @@ export const createLicense = async (req, res, next) => {
 		);
 
 		const attachment = req.file;
-		if (!attachment?.buffer) {
+		const testMode = isLicenseTestRequest(req);
+		if (!attachment?.buffer && !testMode) {
 			throw ApiError.badRequest("請上傳已簽核報價單（圖片或 PDF）");
 		}
 
@@ -418,17 +423,21 @@ export const createLicense = async (req, res, next) => {
 			notes: notes || null
 		});
 
-		try {
-			await saveLicenseAttachment(newLicense, attachment, orderNo);
-		} catch (err) {
-			await License.findByIdAndDelete(newLicense._id);
-			console.error("授權附件儲存失敗:", err);
-			throw ApiError.internal("已簽核報價單儲存失敗，請稍後再試");
+		if (attachment?.buffer) {
+			try {
+				await saveLicenseAttachment(newLicense, attachment, orderNo);
+			} catch (err) {
+				await License.findByIdAndDelete(newLicense._id);
+				console.error("授權附件儲存失敗:", err);
+				throw ApiError.internal("已簽核報價單儲存失敗，請稍後再試");
+			}
 		}
 
-		void sendLicensePendingReviewEmail(newLicense, { isExtension: false }).catch((err) =>
-			console.error("授權待審核通知失敗:", err)
-		);
+		if (!testMode) {
+			void sendLicensePendingReviewEmail(newLicense, { isExtension: false }).catch((err) =>
+				console.error("授權待審核通知失敗:", err)
+			);
+		}
 
 		return successResponse(res, StatusCodes.CREATED, "授權建立成功", {
 			license: newLicense
@@ -489,9 +498,11 @@ export const reviewLicense = async (req, res, next) => {
 			await linkPendingExtensionsToMainLicenseKey(license);
 		}
 
-		void sendLicenseApprovedEmail(license, reviewer).catch((err) =>
-			console.error("授權審核通過通知失敗:", err)
-		);
+		if (!isLicenseTestRequest(req)) {
+			void sendLicenseApprovedEmail(license, reviewer).catch((err) =>
+				console.error("授權審核通過通知失敗:", err)
+			);
+		}
 
 		return successResponse(res, StatusCodes.OK, "授權審核成功", { license });
 	} catch (error) {
@@ -554,7 +565,8 @@ export const extendLicense = async (req, res, next) => {
 		);
 
 		const attachment = req.file;
-		if (!attachment?.buffer) {
+		const testMode = isLicenseTestRequest(req);
+		if (!attachment?.buffer && !testMode) {
 			throw ApiError.badRequest("請上傳已簽核報價單（圖片或 PDF）");
 		}
 
@@ -573,17 +585,21 @@ export const extendLicense = async (req, res, next) => {
 			notes: notes || null
 		});
 
-		try {
-			await saveLicenseAttachment(extension, attachment, orderNo);
-		} catch (err) {
-			await License.findByIdAndDelete(extension._id);
-			console.error("追加授權附件儲存失敗:", err);
-			throw ApiError.internal("已簽核報價單儲存失敗，請稍後再試");
+		if (attachment?.buffer) {
+			try {
+				await saveLicenseAttachment(extension, attachment, orderNo);
+			} catch (err) {
+				await License.findByIdAndDelete(extension._id);
+				console.error("追加授權附件儲存失敗:", err);
+				throw ApiError.internal("已簽核報價單儲存失敗，請稍後再試");
+			}
 		}
 
-		void sendLicensePendingReviewEmail(extension, { isExtension: true }).catch((err) =>
-			console.error("副授權待審核通知失敗:", err)
-		);
+		if (!testMode) {
+			void sendLicensePendingReviewEmail(extension, { isExtension: true }).catch((err) =>
+				console.error("副授權待審核通知失敗:", err)
+			);
+		}
 
 		return successResponse(res, StatusCodes.CREATED, "副授權申請已建立，待審核通過後將產生 License Key", {
 			license: extension

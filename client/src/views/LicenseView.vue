@@ -413,6 +413,7 @@
     <CreateLicenseModal
       :open="showCreateLicenseModal"
       :submitting="creatingLicense"
+      :attachment-required="userStore.licenseAttachmentRequired"
       :card-class="cardClass"
       :conditional-class="conditionalClass"
       :ba-features="BA_FEATURES"
@@ -425,6 +426,7 @@
     <ExtendLicenseModal
       :open="showExtendModal"
       :submitting="extendingLicense"
+      :attachment-required="userStore.licenseAttachmentRequired"
       :card-class="cardClass"
       :conditional-class="conditionalClass"
       :target="extendTarget"

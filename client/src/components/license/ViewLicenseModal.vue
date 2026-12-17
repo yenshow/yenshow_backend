@@ -157,7 +157,7 @@
           <label class="block theme-text mb-2">配額詳情（台數／點數）</label>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
             <div
-              v-for="feat in orderedDisplayFeatures"
+              v-for="feat in quotaDisplayFeatures"
               :key="feat"
               class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border"
               :class="readonlyBoxClass"
@@ -176,6 +176,27 @@
                 "
               >
                 {{ formatQuotaDisplay(feat, resolveQuotaForFeature(feat)) }}
+              </div>
+            </div>
+            <div
+              v-if="showPointsPool"
+              class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border md:col-span-2"
+              :class="readonlyBoxClass"
+            >
+              <div class="theme-text text-sm">
+                {{ pointsPoolLabel }}
+                <span class="opacity-70">（已授權點數功能共用）</span>
+              </div>
+              <div
+                class="min-w-[7rem] px-3 py-1.5 rounded-lg border text-center font-mono text-sm"
+                :class="
+                  conditionalClass(
+                    'bg-[#1f2732] border-gray-600 theme-text',
+                    'bg-white border-slate-300',
+                  )
+                "
+              >
+                {{ formatPointsPoolDisplay(displayQuotas[POINTS_POOL_KEY]) }}
               </div>
             </div>
             <div
@@ -259,8 +280,12 @@
 <script setup>
 import { computed } from 'vue'
 import {
+  POINTS_POOL_KEY,
+  formatPointsPoolDisplay,
   formatQuotaDisplay,
   getQuotaFieldLabel,
+  hasPointsPoolConsumer,
+  isPointsPoolMember,
   normalizeFeaturesForDisplay,
 } from '@/enums/baLicenseFeatures'
 import { getLicenseAttachmentUrlMeta } from '@/utils/licenseAttachment.js'
@@ -313,6 +338,19 @@ const displayQuotas = computed(() => {
   const row = src.value
   if (!row) return {}
   return row.quotas || {}
+})
+
+const showPointsPool = computed(() => hasPointsPoolConsumer(displayFeatures.value))
+const quotaDisplayFeatures = computed(() => {
+  if (displayQuotas.value[POINTS_POOL_KEY]?.maxPoints == null) return orderedDisplayFeatures.value
+  return orderedDisplayFeatures.value.filter((feature) =>
+    !isPointsPoolMember(feature) || displayQuotas.value[feature]?.maxDevices != null,
+  )
+})
+
+const pointsPoolLabel = computed(() => {
+  const isExtension = Boolean(src.value?.parentLicenseKey || src.value?.parentLicenseId)
+  return isExtension ? '共用點數池（追加點數）' : '共用點數池'
 })
 
 const resolveQuotaForFeature = (feat) => {

@@ -6,7 +6,7 @@
       aria-label="新增授權"
       :class="[
         cardClass,
-        'w-full max-w-2xl rounded-lg shadow-xl p-6 max-h-[90vh] overflow-y-auto relative',
+        'relative flex w-full max-w-3xl max-h-[92dvh] flex-col overflow-hidden rounded-xl shadow-xl mx-3',
       ]"
       @click.stop
     >
@@ -34,11 +34,11 @@
       </button>
 
       <h2
-        class="text-[16px] lg:text-[24px] font-bold text-center mb-[12px] lg:mb-[24px] theme-text"
+        class="shrink-0 px-12 py-4 text-center text-lg font-bold theme-text sm:text-xl"
       >
         新增授權
       </h2>
-      <div class="space-y-4">
+      <div class="min-h-0 space-y-4 overflow-y-auto px-5 pb-5 sm:px-6">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label class="block theme-text mb-2">客戶名稱 *</label>
@@ -109,50 +109,17 @@
           </div>
         </div>
 
-        <div>
-          <label class="block theme-text mb-2">授權功能模組 *</label>
-          <div class="grid grid-cols-2 gap-2">
-            <label
-              v-for="feat in availableFeatures"
-              :key="feat.value"
-              class="flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer border transition"
-              :class="[
-                licenseDraft.features.includes(feat.value)
-                  ? 'border-indigo-500 bg-indigo-500/10'
-                  : conditionalClass('border-gray-600 bg-[#2A3441]', 'border-slate-300 bg-white'),
-              ]"
-            >
-              <input
-                type="checkbox"
-                :value="feat.value"
-                v-model="licenseDraft.features"
-                class="accent-indigo-500"
-              />
-              <span class="theme-text">{{ feat.label }}</span>
-            </label>
-          </div>
-        </div>
-
-        <div>
-          <label class="block theme-text mb-2">配額詳情（台數／點數）</label>
-          <LicenseQuotaFields
-            v-model="quotaDraft"
-            :feature-keys="orderedSelectedFeatures"
-            :get-feature-label="getFeatureLabel"
-            :conditional-class="conditionalClass"
-            aria-prefix=""
-          />
-          <p
-            v-if="licenseDraft.features.length === 0"
-            class="text-sm mt-1"
-            :class="conditionalClass('text-gray-400', 'text-slate-500')"
-          >
-            先選擇功能模組後才可設定台數／點數
-          </p>
-        </div>
+        <LicenseQuotaFields
+          v-model="quotaDraft"
+          v-model:selected-features="licenseDraft.features"
+          :features="availableFeatures"
+          :conditional-class="conditionalClass"
+        />
 
         <div class="mb-6">
-          <label class="block theme-text mb-3">已簽核報價單 *（圖片或 PDF）</label>
+          <label class="block theme-text mb-3">
+            已簽核報價單{{ attachmentRequired ? ' *（圖片或 PDF）' : '（選填，圖片或 PDF）' }}
+          </label>
           <div
             class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-dashed rounded-[10px] cursor-pointer hover:border-blue-400"
             :class="conditionalClass('border-gray-600', 'border-gray-300')"
@@ -250,16 +217,27 @@
         </div>
       </div>
 
-      <div class="flex gap-2 mt-6">
+      <div
+        class="flex shrink-0 flex-wrap gap-2 border-t px-5 py-3 sm:px-6"
+        :class="conditionalClass('border-gray-600', 'border-slate-200')"
+      >
+        <p
+          v-if="attemptedQuotaSubmit && quotaResult.error"
+          role="alert"
+          class="w-full text-sm"
+          :class="conditionalClass('text-rose-300', 'text-rose-700')"
+        >
+          {{ quotaResult.error }}
+        </p>
         <button
           @click="handleSubmit"
           :disabled="
             submitting ||
             !licenseDraft.customerName ||
             !licenseDraft.orderNumber?.trim() ||
-            licenseDraft.features.length === 0 ||
+            !hasSelection ||
             !licenseDraft.deploymentProfile ||
-            !attachmentFile
+            (attachmentRequired && !attachmentFile)
           "
           class="flex-1 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition disabled:opacity-50"
         >
@@ -282,13 +260,14 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { buildLicenseQuotasPayload, createDefaultQuotaDraftEntry } from '@/enums/licenseQuota'
+import { buildLicenseQuotasPayload, hasLicenseSelection, syncQuotaDraftWithFeatures } from '@/enums/licenseQuota'
 import LicenseQuotaFields from '@/components/license/LicenseQuotaFields.vue'
 import { isLicenseAttachmentFile } from '@/utils/licenseAttachment.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   submitting: { type: Boolean, default: false },
+  attachmentRequired: { type: Boolean, default: true },
   cardClass: { type: String, required: true },
   conditionalClass: { type: Function, required: true },
   baFeatures: { type: Array, required: true },
@@ -306,6 +285,15 @@ const licenseDraft = ref({
   notes: '',
 })
 const quotaDraft = ref({})
+const hasSelection = computed(() => hasLicenseSelection(licenseDraft.value.features, quotaDraft.value))
+const attemptedQuotaSubmit = ref(false)
+const quotaResult = computed(() =>
+  buildLicenseQuotasPayload({
+    featureKeys: licenseDraft.value.features,
+    quotaDraft: quotaDraft.value,
+    getFeatureLabel: props.getFeatureLabel,
+  }),
+)
 const attachmentInputRef = ref(null)
 const attachmentFile = ref(null)
 const attachmentPreviewUrl = ref('')
@@ -336,6 +324,7 @@ watch(
       notes: '',
     }
     quotaDraft.value = {}
+    attemptedQuotaSubmit.value = false
   },
 )
 
@@ -351,48 +340,12 @@ watch(
 
 watch(
   () => licenseDraft.value.features,
-  (nextFeatures, prevFeatures) => {
-    const next = Array.isArray(nextFeatures) ? nextFeatures : []
-    const prev = Array.isArray(prevFeatures) ? prevFeatures : []
-
-    // 移除已取消勾選的 quota draft，避免殘留舊值
-    for (const key of Object.keys(quotaDraft.value || {})) {
-      if (!next.includes(key)) delete quotaDraft.value[key]
-    }
-
-    // 新增的 feature：套用預設台數／點數（可手動清空=不限）
-    const added = next.filter((f) => !prev.includes(f))
-    for (const featureKey of added) {
-      if (quotaDraft.value?.[featureKey] !== undefined) continue
-      quotaDraft.value[featureKey] = createDefaultQuotaDraftEntry(featureKey)
-    }
-  },
-  { deep: false },
+  (features) => syncQuotaDraftWithFeatures(quotaDraft.value, features),
 )
 
 const availableFeatures = computed(() => {
   const allowed = props.getAllowedFeatureKeysByProfile(licenseDraft.value.deploymentProfile)
   return (props.baFeatures || []).filter((f) => allowed.includes(f.value))
-})
-
-const featureOrderIndex = computed(() => {
-  const map = new Map()
-  for (const [idx, feat] of (props.baFeatures || []).entries()) {
-    if (!feat?.value) continue
-    map.set(feat.value, idx)
-  }
-  return map
-})
-
-const orderedSelectedFeatures = computed(() => {
-  const selected = Array.isArray(licenseDraft.value.features) ? licenseDraft.value.features : []
-  const order = featureOrderIndex.value
-  return [...selected].sort((a, b) => {
-    const aIdx = order.has(a) ? order.get(a) : Number.MAX_SAFE_INTEGER
-    const bIdx = order.has(b) ? order.get(b) : Number.MAX_SAFE_INTEGER
-    if (aIdx !== bIdx) return aIdx - bIdx
-    return String(a).localeCompare(String(b))
-  })
 })
 
 const handleLicenseAttachmentChange = (event) => {
@@ -413,21 +366,15 @@ const handleSubmit = () => {
   if (!licenseDraft.value.customerName) return
   const orderNo = (licenseDraft.value.orderNumber || '').trim()
   if (!orderNo) return
-  if ((licenseDraft.value.features || []).length === 0) return
-  if (!attachmentFile.value || !isLicenseAttachmentFile(attachmentFile.value)) {
+  if (!hasSelection.value) return
+  const file = attachmentFile.value
+  if ((props.attachmentRequired || file) && !isLicenseAttachmentFile(file)) {
     emit('submit', { error: '請上傳已簽核報價單（圖片或 PDF）' })
     return
   }
 
-  const quotasResult = buildLicenseQuotasPayload({
-    featureKeys: licenseDraft.value.features,
-    quotaDraft: quotaDraft.value,
-    getFeatureLabel: props.getFeatureLabel,
-  })
-  if (quotasResult.error) {
-    emit('submit', { error: quotasResult.error })
-    return
-  }
+  attemptedQuotaSubmit.value = true
+  if (quotaResult.value.error) return
 
   emit('submit', {
     deploymentProfile: licenseDraft.value.deploymentProfile,
@@ -435,8 +382,8 @@ const handleSubmit = () => {
     orderNumber: orderNo,
     features: licenseDraft.value.features,
     notes: licenseDraft.value.notes || null,
-    quotas: quotasResult.quotas,
-    imageFile: attachmentFile.value,
+    quotas: quotaResult.value.quotas,
+    imageFile: file,
   })
 }
 

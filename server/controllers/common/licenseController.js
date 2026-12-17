@@ -28,10 +28,18 @@ const findLicenseByKey = async (licenseKey) => {
 };
 
 /**
+ * 回應用的設備指紋
+ * - 主 LK：本次啟用綁定的指紋（離線＝申請檔內指紋，原樣寫回）
+ * - 副 LK：平台記錄的主 LK 指紋
+ */
+const resolveResponseFingerprint = (license, parentLicense) =>
+	(parentLicense ? parentLicense.deviceFingerprint : license.deviceFingerprint) || null;
+
+/**
  * 線上 API 回應格式（不含 customerName、usedAt，加入 deviceFingerprint）
  * features／quotas 對 BA 一律正式 18 鍵（access_security → intercom）
  */
-const formatLicenseResult = (license) => {
+const formatLicenseResult = (license, { parentLicense = null } = {}) => {
 	const { features, quotas } = normalizeLicensePayloadForBa(license);
 	return {
 		serialNumber: license.serialNumber,
@@ -41,14 +49,15 @@ const formatLicenseResult = (license) => {
 		features,
 		quotas,
 		status: license.status,
-		deviceFingerprint: license.deviceFingerprint || null
+		deviceFingerprint: resolveResponseFingerprint(license, parentLicense)
 	};
 };
 
 /**
  * 離線回應檔 payload（不含 customerName、nonce、refreshedAt）
+ * deviceFingerprint 在簽章範圍內：BA 匯入時比對
  */
-const buildOfflinePayload = (license, { isExtension, parentLicenseKey }) => {
+const buildOfflinePayload = (license, { isExtension, parentLicenseKey, parentLicense = null }) => {
 	const { features, quotas } = normalizeLicensePayloadForBa(license);
 	return {
 		licenseKey: license.licenseKey,
@@ -58,7 +67,7 @@ const buildOfflinePayload = (license, { isExtension, parentLicenseKey }) => {
 		features,
 		quotas,
 		status: license.status,
-		deviceFingerprint: license.deviceFingerprint || null,
+		deviceFingerprint: resolveResponseFingerprint(license, parentLicense),
 		activatedAt: new Date().toISOString(),
 		isExtension,
 		parentLicenseKey: parentLicenseKey || null
@@ -128,10 +137,7 @@ class LicenseController {
 			}
 
 			const isExtension = !!license.parentLicenseKey;
-
-			if (isExtension) {
-				await validateSubLicense(license, deviceFingerprint);
-			}
+			const parentLicense = isExtension ? await validateSubLicense(license, deviceFingerprint) : null;
 
 			license.status = "active";
 			license.deviceFingerprint = deviceFingerprint;
@@ -139,7 +145,7 @@ class LicenseController {
 			await license.save();
 
 			return successResponse(res, StatusCodes.OK, "授權啟用成功", {
-				result: formatLicenseResult(license)
+				result: formatLicenseResult(license, { parentLicense })
 			});
 		} catch (error) {
 			console.error("啟用授權失敗:", error);
@@ -175,21 +181,19 @@ class LicenseController {
 			}
 
 			const isExtension = !!license.parentLicenseKey;
-
-			if (isExtension) {
-				await validateSubLicense(license, deviceFingerprint);
-			}
+			const parentLicense = isExtension ? await validateSubLicense(license, deviceFingerprint) : null;
 
 			license.status = "active";
 			license.deviceFingerprint = deviceFingerprint;
 			license.activationMethod = "offline";
-			await license.save();
 
 			const payload = buildOfflinePayload(license, {
 				isExtension,
-				parentLicenseKey: license.parentLicenseKey
+				parentLicenseKey: license.parentLicenseKey,
+				parentLicense
 			});
 			const signature = signLicensePayload(payload);
+			await license.save();
 
 			return successResponse(res, StatusCodes.OK, "離線授權啟用成功", {
 				result: { ...payload, signature }

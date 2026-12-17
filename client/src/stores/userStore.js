@@ -9,6 +9,20 @@ import { useNotifications } from '@/composables/notificationCenter'
 import { buildManagedUserPayload, extractUserFromResponse } from '@/utils/userPayload'
 import { getLicensePdfFilename } from '@/utils/licenseLabels.js'
 
+const licenseRequestConfig =
+  import.meta.env.DEV && import.meta.env.VITE_LICENSE_TEST_MODE === 'true'
+    ? { headers: { 'X-License-Test-Mode': 'true' } }
+    : undefined
+
+const licenseRequestBody = (body, file, payloadField) => {
+  if (!(file instanceof File)) return body
+
+  const form = new FormData()
+  form.append(payloadField, JSON.stringify(body))
+  form.append('licenseImage', file)
+  return form
+}
+
 export const useUserStore = defineStore(
   'user',
   () => {
@@ -41,6 +55,7 @@ export const useUserStore = defineStore(
 
     // ===== 授權管理狀態 =====
     const licenses = ref([])
+    const licenseAttachmentRequired = ref(true)
     const loadingLicenses = ref(false)
     const errorLicenses = ref('')
 
@@ -400,7 +415,10 @@ export const useUserStore = defineStore(
         if (params.product) queryParams.product = params.product
         if (params.status) queryParams.status = params.status
 
-        const response = await apiAuth.get('/api/users/licenses', { params: queryParams })
+        const response = await apiAuth.get('/api/users/licenses', {
+          ...licenseRequestConfig,
+          params: queryParams,
+        })
         const { data } = response
 
         if (!data) {
@@ -410,6 +428,8 @@ export const useUserStore = defineStore(
         if (!data.success) {
           throw new Error(data?.message || '獲取授權列表失敗')
         }
+
+        licenseAttachmentRequired.value = data.attachmentRequired !== false
 
         if (Array.isArray(data.licenses)) {
           licenses.value = data.licenses
@@ -454,15 +474,11 @@ export const useUserStore = defineStore(
             requestBody.quotas = licenseData.quotas || null
           }
 
-          if (!(licenseData.imageFile instanceof File)) {
-            throw new Error('請上傳已簽核報價單（圖片或 PDF）')
-          }
-          const fd = new FormData()
-          fd.append('licenseDataPayload', JSON.stringify(requestBody))
-          fd.append('licenseImage', licenseData.imageFile)
-          const requestPayload = fd
-
-          const { data } = await apiAuth.post('/api/users/licenses', requestPayload)
+          const { data } = await apiAuth.post(
+            '/api/users/licenses',
+            licenseRequestBody(requestBody, licenseData.imageFile, 'licenseDataPayload'),
+            licenseRequestConfig,
+          )
 
           if (!data || !data.success) {
             throw new Error(data?.message || '創建授權失敗')
@@ -494,7 +510,11 @@ export const useUserStore = defineStore(
     const reviewLicense = async (licenseId) => {
       return await safeApiCall(
         async () => {
-          const { data } = await apiAuth.post(`/api/users/licenses/${licenseId}/review`)
+          const { data } = await apiAuth.post(
+            `/api/users/licenses/${licenseId}/review`,
+            undefined,
+            licenseRequestConfig,
+          )
 
           if (!data || !data.success) {
             throw new Error(data?.message || '審核授權失敗')
@@ -513,19 +533,17 @@ export const useUserStore = defineStore(
     const extendLicense = async (licenseId, extensionData) => {
       return await safeApiCall(
         async () => {
-          if (!(extensionData.imageFile instanceof File)) {
-            throw new Error('請上傳已簽核報價單（圖片或 PDF）')
-          }
           const requestBody = {
             features: extensionData.features,
             orderNumber: extensionData.orderNumber,
             notes: extensionData.notes || null,
             quotas: extensionData.quotas || null,
           }
-          const fd = new FormData()
-          fd.append('extendDataPayload', JSON.stringify(requestBody))
-          fd.append('licenseImage', extensionData.imageFile)
-          const { data } = await apiAuth.post(`/api/users/licenses/${licenseId}/extend`, fd)
+          const { data } = await apiAuth.post(
+            `/api/users/licenses/${licenseId}/extend`,
+            licenseRequestBody(requestBody, extensionData.imageFile, 'extendDataPayload'),
+            licenseRequestConfig,
+          )
 
           if (!data || !data.success) {
             throw new Error(data?.message || '追加授權失敗')
@@ -676,6 +694,7 @@ export const useUserStore = defineStore(
 
       // 授權管理狀態
       licenses,
+      licenseAttachmentRequired,
       loadingLicenses,
       errorLicenses,
       pendingReviewCounts,

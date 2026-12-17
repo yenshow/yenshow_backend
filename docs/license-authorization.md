@@ -66,22 +66,18 @@
 
 - **禁止**把所有模組單位都叫「額度」。
 - **台數模組** → 標「台數」，數字後綴「台」。
-- **點數模組** → 標「點數」，數字後綴「點」。
-- **elevator** → 同時顯示「台數」與「點數」（例：`2 台／40 點`）。
-- 技術／API／DB 仍可用 `quotas`、`maxDevices` 等欄位名；UI label 用「台數上限／點數上限」。
+- **點數模組** → 不再有個別上限，標「共用點數池」，數字後綴「點」。
+- **elevator** → 台數用「N 台」；樓層偵測 DI 點計入共用點數池。
+- 技術／API／DB 仍可用 `quotas`、`maxDevices`、`maxPoints` 等欄位名；UI label 用「台數上限／共用點數」。
 
 #### 單位對照
 
 **台數（devices）**  
-`people_counting`、`roll_call`、`vehicle_access`、`surveillance`、`multimedia`、`intercom`
+`people_counting`、`roll_call`、`vehicle_access`、`surveillance`、`multimedia`、`intercom`、`elevator`（梯控主機台數）
 
-**點數（points）** — wire 仍用 `maxDevices` 存點上限  
-`lighting`、`hvac`、`air_circulation`、`drainage`、`power`、`energy`、`fire`、`emergency_rescue`、`smoke_alarm`、`environment`、`security`  
+**共用點數池（pool）** — 全部計入 `quotas.points_pool.maxPoints`\
+`lighting`、`hvac`、`air_circulation`、`drainage`、`power`、`energy`、`fire`、`emergency_rescue`、`smoke_alarm`、`environment`、`security`，及 `elevator` 的樓層偵測 DI 點\
 （保全 DI 點綁在 `security`；門禁／讀卡機台數歸 `people_counting`，不要另計 security 台）
-
-**台數＋點數（elevator）**  
-- `maxDevices`＝梯控主機台數  
-- `maxPoints`＝樓層偵測 DI 點數  
 
 ### 3.2 平台回傳契約（quotas）
 
@@ -89,30 +85,31 @@
 {
   "features": ["people_counting", "intercom", "security", "lighting", "elevator"],
   "quotas": {
+    "points_pool": { "maxPoints": 390 },
     "people_counting": { "maxDevices": 50 },
     "intercom": { "maxDevices": 20 },
-    "security": { "maxDevices": 100 },
-    "lighting": { "maxDevices": 80 },
-    "elevator": { "maxDevices": 2, "maxPoints": 40 }
+    "elevator": { "maxDevices": 2 }
   }
 }
 ```
 
 規則：
 
-- `quotas` key 必須是正式 feature key（不得再出現 `access_security`）。
-- `maxDevices` 為非負整數；缺 key／`null` → 視為不限。
-- 僅 `elevator` 可帶 `maxPoints`。
-- 點數模組的點上限仍放在 `maxDevices`（欄位名不變）。
+- `quotas` key 必須是正式 feature key（不得再出現 `access_security`），唯一例外是保留鍵 `points_pool`（不放進 `features[]`）。
+- 新增主、副 LK 時，可只填 `points_pool.maxPoints`（非負整數），由平台依方案開放其點數功能。選擇電梯須填共用點數。主 LK 填 `0` 表示允許 0 點，副 LK 填 `0` 表示追加 0 點。既有授權維持原功能範圍；未簽點數池仍依舊契約解讀為不限。
+- 池成員**不要再簽** `maxDevices`／`maxPoints`（BA 會忽略）；電梯**不要再簽** `maxPoints`，台數仍用 `elevator.maxDevices`。
+- 台數模組：`maxDevices` 為非負整數；缺 key／`null` → 視為不限。
+- 點的計算：每個 Modbus 位址（設備＋暫存器類型＋位址）算 1 點；感測器每個 enabled 讀值算 1 點；同一點位只能綁在一處。
+- 副 LK 的 `points_pool.maxPoints` 是「追加量」（例：主 300＋副追加 90＝有效 390）。
 
 ### 3.3 本地落地與副 LK 合併（BA）
 
-- **主 LK**：覆寫 quotas。
-- **副 LK**：逐 key **加總**（additive）；elevator 的 `maxDevices`／`maxPoints` 各自加總。
+- **主 LK**：覆寫 quotas；主 LK 重新啟用會整份取代本地帳本（副 LK 清空，需再逐張追加）。
+- **副 LK**：台數逐 key **加總**（additive）；`points_pool.maxPoints` 亦加總。無主 LK 時副 LK 啟用被拒（`409 LICENSE_MAIN_REQUIRED`）。
 
 ### 3.4 Usage 顯示
 
-- BA usage：台數模組顯示「N 台」；點數模組「N 點」；elevator 同時顯示台與點。
+- BA usage：台數模組顯示「N 台」；共用點數池顯示「N／上限 點」。
 - Wire：`usedDevices`／`usedPoints`（欄位名不變）。
 
 ---
@@ -126,9 +123,21 @@
 
 離線簽名：HMAC-SHA256，金鑰 `LICENSE_SIGN_SECRET`，BA 後端驗簽。
 
+離線回應檔的 `deviceFingerprint`（納入簽章，BA 匯入時比對）：
+
+| 類型 | `deviceFingerprint` |
+| ---- | ---- |
+| 主 LK | 申請檔內（BA 本機）指紋，原樣寫回 |
+| 副 LK（`isExtension=true`，必帶 `licenseKey`） | 平台記錄的主 LK 指紋（與線上 `/activate` 副 LK 回應同義） |
+
+換機：先對舊指紋解綁，客戶在新機重新產生申請檔，平台重新簽發；BA 不接受沿用舊機回應檔。
+
 ---
 
 ## 5. 遷移
 
 平台腳本：`server/scripts/mongoDB/migrate-access-security-to-intercom.js`  
 將 DB 中 `features`／`quotas` 的 `access_security` 轉為 `intercom`。
+
+共用點數池換算：`server/scripts/mongoDB/convert-quotas-to-points-pool.js`\
+逐客戶、逐筆人工處理（不批次、不雙寫）。詳見 [license-platform-quota-change-guide.md](./license-platform-quota-change-guide.md) §6。

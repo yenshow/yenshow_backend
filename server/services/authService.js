@@ -40,8 +40,7 @@ export const sanitizeTokens = (tokens = [], maxActive = MAX_ACTIVE_TOKENS) => {
 		}
 	}
 
-	const keptSessions =
-		sessionTokens.length <= maxActive ? sessionTokens : sessionTokens.slice(-maxActive);
+	const keptSessions = sessionTokens.slice(Math.max(0, sessionTokens.length - maxActive));
 	return [...botTokens, ...keptSessions];
 };
 
@@ -51,10 +50,7 @@ export const sanitizeTokens = (tokens = [], maxActive = MAX_ACTIVE_TOKENS) => {
 export const createToken = async (user, expiresIn = "7 days") => {
 	const token = jwt.sign({ _id: user._id }, process.env.JWT_SECRET, { expiresIn });
 
-	const tokens = sanitizeTokens(user.tokens || []);
-	tokens.push(token);
-
-	user.tokens = tokens.length > MAX_ACTIVE_TOKENS ? tokens.slice(-MAX_ACTIVE_TOKENS) : tokens;
+	user.tokens = sanitizeTokens([...(user.tokens || []), token]);
 	await user.save();
 
 	return token;

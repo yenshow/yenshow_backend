@@ -39,7 +39,7 @@ const licenseSchema = new Schema(
 			type: Schema.Types.Mixed,
 			default: null,
 			comment:
-				"模組授權配額（選配）。格式：{ [featureKey]: { maxDevices?: number|null, maxPoints?: number|null } }；點數模組上限仍放 maxDevices；僅 elevator 另用 maxPoints"
+				"設備台數配額選填。新增主、副 LK 若含點數模組或電梯，必填 points_pool.maxPoints（副 LK 為追加量）。既有合約依原格式與配額保留至升級換算。"
 		},
 		customerName: {
 			type: String,

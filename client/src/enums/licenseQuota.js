@@ -1,61 +1,54 @@
-import { getFeatureUnit } from '@/enums/baLicenseFeatures'
-
-export {
-  getFeatureUnit,
-  getQuotaFieldLabel,
-  getQuotaUnitSuffix,
-  formatQuotaDisplay,
+import {
+  POINTS_POOL_KEY,
+  hasPointsPoolConsumer,
+  isPointsPoolMember,
 } from '@/enums/baLicenseFeatures'
 
-export const getDefaultMaxDevicesByFeature = (featureKey) => {
-  if (featureKey === 'surveillance') return 4
-  return 2
-}
+const getDefaultMaxDevicesByFeature = (featureKey) => (featureKey === 'surveillance' ? 4 : 2)
 
-export const createDefaultQuotaDraftEntry = (featureKey) => {
-  const maxDevices = getDefaultMaxDevicesByFeature(featureKey)
-  if (featureKey === 'elevator') return { maxDevices, maxPoints: 40 }
-  return { maxDevices }
-}
-
-const parseOptionalNonNegInt = (raw, label) => {
-  if (raw === '' || raw === null || raw === undefined) return { value: null, empty: true }
-  const parsed = Number(raw)
-  if (!Number.isInteger(parsed) || parsed < 0) {
-    return { error: `${label}必須為非負整數或空白` }
+export const syncQuotaDraftWithFeatures = (quotaDraft, features) => {
+  for (const key of Object.keys(quotaDraft)) {
+    if (key !== POINTS_POOL_KEY && !features.includes(key)) delete quotaDraft[key]
   }
-  return { value: parsed, empty: false }
+
+  for (const feature of features) {
+    if (!isPointsPoolMember(feature)) {
+      quotaDraft[feature] ??= { maxDevices: getDefaultMaxDevicesByFeature(feature) }
+    }
+  }
 }
 
-/**
- * quotaDraft[featureKey] = { maxDevices?, maxPoints? }（點數模組的點上限仍放 maxDevices）
- */
-export const buildLicenseQuotasPayload = ({ featureKeys, quotaDraft, getFeatureLabel }) => {
-  const safeFeatureKeys = Array.isArray(featureKeys) ? featureKeys : []
-  const safeQuotaDraft = quotaDraft && typeof quotaDraft === 'object' ? quotaDraft : {}
+const hasQuotaValue = (value) => value != null && value !== ''
+const isQuotaNumber = (value) => Number.isSafeInteger(value) && value >= 0
+
+export const hasLicenseSelection = (featureKeys, quotaDraft) =>
+  featureKeys.length > 0 || hasQuotaValue(quotaDraft[POINTS_POOL_KEY]?.maxPoints)
+
+export const buildLicenseQuotasPayload = ({
+  featureKeys,
+  quotaDraft,
+  getFeatureLabel,
+  isExtension = false,
+}) => {
   const quotasPayload = {}
 
-  for (const featureKey of safeFeatureKeys) {
-    const raw = safeQuotaDraft?.[featureKey]
-    if (raw === '' || raw === null || raw === undefined) continue
-
-    const label = getFeatureLabel?.(featureKey) || featureKey
-    const entry = typeof raw === 'object' && !Array.isArray(raw) ? raw : { maxDevices: raw }
-    const devicesLabel = `${label} 的${getFeatureUnit(featureKey) === 'points' ? '點數' : '台數'}`
-    const devicesParsed = parseOptionalNonNegInt(entry.maxDevices, devicesLabel)
-    if (devicesParsed.error) return { error: `配額設定錯誤：${devicesParsed.error}` }
-
-    const payloadEntry = {}
-    if (!devicesParsed.empty) payloadEntry.maxDevices = devicesParsed.value
-
-    if (featureKey === 'elevator') {
-      const pointsParsed = parseOptionalNonNegInt(entry.maxPoints, `${label} 的點數`)
-      if (pointsParsed.error) return { error: `配額設定錯誤：${pointsParsed.error}` }
-      if (!pointsParsed.empty) payloadEntry.maxPoints = pointsParsed.value
+  const maxPoints = quotaDraft[POINTS_POOL_KEY]?.maxPoints
+  if (hasQuotaValue(maxPoints) || hasPointsPoolConsumer(featureKeys)) {
+    const label = isExtension ? '追加點數' : '共用點數上限'
+    if (!isQuotaNumber(maxPoints)) {
+      return { error: `請輸入${label}（0 或正整數）` }
     }
+    quotasPayload[POINTS_POOL_KEY] = { maxPoints }
+  }
 
-    if (Object.keys(payloadEntry).length === 0) continue
-    quotasPayload[featureKey] = payloadEntry
+  for (const feature of featureKeys) {
+    if (isPointsPoolMember(feature)) continue
+    const maxDevices = quotaDraft[feature]?.maxDevices
+    if (!hasQuotaValue(maxDevices)) continue
+    if (!isQuotaNumber(maxDevices)) {
+      return { error: `${getFeatureLabel(feature)}的台數須為 0 或正整數` }
+    }
+    quotasPayload[feature] = { maxDevices }
   }
 
   return { quotas: Object.keys(quotasPayload).length > 0 ? quotasPayload : null }

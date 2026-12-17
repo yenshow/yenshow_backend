@@ -2,7 +2,13 @@ import { Resend } from "resend"; // 引入 Resend SDK
 import { ApiError } from "../utils/responseHandler.js";
 import fs from "fs/promises"; // 需要讀取檔案內容
 import User from "../models/user.js";
-import { formatQuotaDisplay, getFeatureLabel } from "../constants/baLicenseFeatures.js";
+import {
+	POINTS_POOL_KEY,
+	formatPointsPoolDisplay,
+	formatQuotaDisplay,
+	getFeatureLabel,
+	hasPointsPoolConsumer
+} from "../constants/baLicenseFeatures.js";
 import { normalizeFeaturesList, normalizeQuotasMap } from "./licenseShared.js";
 
 // --- Resend 設定 ---
@@ -50,13 +56,21 @@ const formatLicenseDate = (value) => {
 const formatDeploymentProfile = (profile) => DEPLOYMENT_PROFILE_LABELS[profile] || DEPLOYMENT_PROFILE_LABELS.central;
 
 /** 依 features[] 列模組，顯示台數／點數 */
-const buildFeatureQuotaRows = (features, quotas) => {
+const buildFeatureQuotaRows = (features, quotas, { isExtension = false } = {}) => {
 	const list = normalizeFeaturesList(features);
 	const quotaMap = normalizeQuotasMap(quotas) || {};
-	return list.map((key) => ({
+	const rows = list.map((key) => ({
 		module: getFeatureLabel(key),
 		quota: formatQuotaDisplay(key, quotaMap[key])
 	}));
+	if (!hasPointsPoolConsumer(list)) return rows;
+	return [
+		...rows,
+		{
+			module: isExtension ? "共用點數池（追加）" : "共用點數池",
+			quota: formatPointsPoolDisplay(quotaMap[POINTS_POOL_KEY])
+		}
+	];
 };
 
 const buildFeatureQuotaTableHtml = (rows) => {
@@ -127,7 +141,7 @@ export const sendLicensePendingReviewEmail = async (license, { isExtension = fal
 	const doc = toLicenseDoc(license);
 	const ext = isExtension ? "（副授權）" : "";
 	const prefix = isExtension ? "[副授權] " : "";
-	const quotaRows = buildFeatureQuotaRows(doc.features, doc.quotas);
+	const quotaRows = buildFeatureQuotaRows(doc.features, doc.quotas, { isExtension });
 	const link = licenseAdminLink();
 
 	const textMeta = `客戶名稱：${dash(doc.customerName)}
@@ -162,7 +176,7 @@ export const sendLicenseApprovedEmail = async (license, reviewerAccount) => {
 	const doc = toLicenseDoc(license);
 	const isExt = Boolean(doc.parentLicenseKey || doc.parentLicenseId);
 	const ext = isExt ? "（副授權）" : "";
-	const quotaRows = buildFeatureQuotaRows(doc.features, doc.quotas);
+	const quotaRows = buildFeatureQuotaRows(doc.features, doc.quotas, { isExtension: isExt });
 	const link = licenseAdminLink();
 
 	const textMeta = `客戶名稱：${dash(doc.customerName)}
