@@ -1,5 +1,5 @@
 import { Schema, model } from "mongoose";
-import { LICENSE_FEATURE_ENUM } from "../constants/baLicenseFeatures.js";
+import { CENTRAL_FEATURES } from "../constants/baLicenseFeatures.js";
 
 /**
  * 授權資料模型（主 LK / 副 LK 共用同一張集合）
@@ -31,15 +31,15 @@ const licenseSchema = new Schema(
 		},
 		features: {
 			type: [String],
-			enum: [...LICENSE_FEATURE_ENUM],
+			enum: [...CENTRAL_FEATURES],
 			default: [],
-			comment: "授權功能模組（BA 正式 18 鍵；access_security／visitor 僅舊資料相容）"
+			comment: "授權功能模組（BA 正式 18 鍵）"
 		},
 		quotas: {
 			type: Schema.Types.Mixed,
 			default: null,
 			comment:
-				"設備台數配額選填。新增主、副 LK 若含點數模組或電梯，必填 points_pool.maxPoints（副 LK 為追加量）。既有合約依原格式與配額保留至升級換算。"
+				"設備台數配額（各模組 maxDevices，選填）。含點數模組或電梯時，points_pool.maxPoints 為共用點數上限（副 LK 為追加量；未簽＝不限）。"
 		},
 		customerName: {
 			type: String,

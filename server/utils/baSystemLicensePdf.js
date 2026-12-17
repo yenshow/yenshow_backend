@@ -6,8 +6,7 @@ import { transliterate } from "transliteration";
 import {
 	POINTS_POOL_KEY,
 	getFeatureUnit,
-	hasPointsPoolConsumer,
-	normalizeFeatureKey
+	hasPointsPoolConsumer
 } from "../constants/baLicenseFeatures.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,7 +40,7 @@ const FEATURE_LABELS_EN = {
 	security: "Security System"
 };
 
-const featureLabelEn = (k) => FEATURE_LABELS_EN[normalizeFeatureKey(k)] || normalizeFeatureKey(k);
+const featureLabelEn = (k) => FEATURE_LABELS_EN[k] || k;
 
 const fmtQuotaNumber = (n, suffix) =>
 	typeof n === "number" && Number.isFinite(n) ? `${n} ${suffix}` : null;
@@ -51,18 +50,9 @@ const formatPointsPoolCell = (quotas) =>
 	fmtQuotaNumber(quotas?.[POINTS_POOL_KEY]?.maxPoints, "points") || "Unlimited";
 
 const formatQuotaCell = (featureKey, quotas) => {
-	const key = normalizeFeatureKey(featureKey);
-	const q = quotas?.[key] ?? quotas?.[featureKey];
-	const isObject = q != null && typeof q === "object" && !Array.isArray(q);
-	// 池成員：點數計入共用池（舊格式尚未換算者仍顯示其舊上限）
-	if (getFeatureUnit(key) === "pool") {
-		return (isObject && fmtQuotaNumber(q.maxDevices, "points (legacy)")) || "Shared points pool";
-	}
-	if (!isObject) return "Unlimited";
-	const devices = fmtQuotaNumber(q.maxDevices, "devices");
-	const legacyPoints = key === "elevator" ? fmtQuotaNumber(q.maxPoints, "points (legacy)") : null;
-	if (devices && legacyPoints) return `${devices} / ${legacyPoints}`;
-	return devices || legacyPoints || "Unlimited";
+	// 池成員：點數計入共用池
+	if (getFeatureUnit(featureKey) === "pool") return "Shared points pool";
+	return fmtQuotaNumber(quotas?.[featureKey]?.maxDevices, "devices") || "Unlimited";
 };
 
 const resolveBodyFontName = (doc) => {
@@ -108,7 +98,7 @@ const safeCustomerNameForPdf = (name, bodyFont) => {
  * @param {"Basal"|"Expanded"} payload.licenseTypeLabel
  * @param {"central"|"construction"} [payload.deploymentProfile]
  * @param {string[]} payload.features
- * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（含 points_pool.maxPoints）
+ * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（設備 maxDevices；points_pool.maxPoints）
  * @returns {Promise<Buffer>}
  */
 export const buildBaSystemLicensePdfBuffer = (payload) =>

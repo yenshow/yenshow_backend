@@ -175,7 +175,7 @@
                   )
                 "
               >
-                {{ formatQuotaDisplay(feat, resolveQuotaForFeature(feat)) }}
+                {{ formatQuotaDisplay(feat, displayQuotas[feat]) }}
               </div>
             </div>
             <div
@@ -286,7 +286,6 @@ import {
   getQuotaFieldLabel,
   hasPointsPoolConsumer,
   isPointsPoolMember,
-  normalizeFeaturesForDisplay,
 } from '@/enums/baLicenseFeatures'
 import { getLicenseAttachmentUrlMeta } from '@/utils/licenseAttachment.js'
 import { getLicenseStatusText } from '@/utils/licenseLabels.js'
@@ -330,7 +329,7 @@ const orderFeatureKeys = (featureKeys) => {
   })
 }
 
-const displayFeatures = computed(() => normalizeFeaturesForDisplay(src.value?.features))
+const displayFeatures = computed(() => src.value?.features || [])
 
 const orderedDisplayFeatures = computed(() => orderFeatureKeys(displayFeatures.value))
 
@@ -341,22 +340,14 @@ const displayQuotas = computed(() => {
 })
 
 const showPointsPool = computed(() => hasPointsPoolConsumer(displayFeatures.value))
-const quotaDisplayFeatures = computed(() => {
-  if (displayQuotas.value[POINTS_POOL_KEY]?.maxPoints == null) return orderedDisplayFeatures.value
-  return orderedDisplayFeatures.value.filter((feature) =>
-    !isPointsPoolMember(feature) || displayQuotas.value[feature]?.maxDevices != null,
-  )
-})
+const quotaDisplayFeatures = computed(() =>
+  orderedDisplayFeatures.value.filter((feature) => !isPointsPoolMember(feature)),
+)
 
 const pointsPoolLabel = computed(() => {
   const isExtension = Boolean(src.value?.parentLicenseKey || src.value?.parentLicenseId)
   return isExtension ? '共用點數池（追加點數）' : '共用點數池'
 })
-
-const resolveQuotaForFeature = (feat) => {
-  const quotas = displayQuotas.value || {}
-  return quotas[feat] || (feat === 'intercom' ? quotas.access_security : null) || null
-}
 
 const handleClose = () => emit('close')
 </script>

@@ -28,9 +28,9 @@ import {
 	normalizeDeploymentProfile,
 	parseCreateLicenseBody,
 	parseExtendLicenseBody,
-	normalizeLicensePayloadForBa,
+	buildLicenseBaPayload,
 	prepareFeaturesAndQuotasForPersist,
-	rewriteLicenseFeaturesForIssue,
+	assertLicenseReadyForIssue,
 	saveLicenseAttachment,
 	trimAccount
 } from "../../services/licenseShared.js";
@@ -346,7 +346,7 @@ export const exportLicensePdf = async (req, res, next) => {
 		}
 
 		const licenseTypeLabel = license.parentLicenseKey ? "Expanded" : "Basal";
-		const { features, quotas } = normalizeLicensePayloadForBa(license);
+		const { features, quotas } = buildLicenseBaPayload(license);
 
 		const buffer = await buildBaSystemLicensePdfBuffer({
 			customerName: license.customerName || "",
@@ -485,7 +485,7 @@ export const reviewLicense = async (req, res, next) => {
 			license.parentLicenseId = null;
 		}
 
-		rewriteLicenseFeaturesForIssue(license);
+		assertLicenseReadyForIssue(license);
 		await applyLicenseKeysForAvailable(license, "review");
 
 		license.status = "available";

@@ -9,8 +9,6 @@ import {
 	getFeatureLabel,
 	hasPointsPoolConsumer
 } from "../constants/baLicenseFeatures.js";
-import { normalizeFeaturesList, normalizeQuotasMap } from "./licenseShared.js";
-
 // --- Resend 設定 ---
 const YENSHOW_RESEND_API_KEY = process.env.YENSHOW_RESEND_API_KEY;
 const COMEO_RESEND_API_KEY = process.env.COMEO_RESEND_API_KEY;
@@ -57,8 +55,8 @@ const formatDeploymentProfile = (profile) => DEPLOYMENT_PROFILE_LABELS[profile] 
 
 /** 依 features[] 列模組，顯示台數／點數 */
 const buildFeatureQuotaRows = (features, quotas, { isExtension = false } = {}) => {
-	const list = normalizeFeaturesList(features);
-	const quotaMap = normalizeQuotasMap(quotas) || {};
+	const list = Array.isArray(features) ? features : [];
+	const quotaMap = quotas || {};
 	const rows = list.map((key) => ({
 		module: getFeatureLabel(key),
 		quota: formatQuotaDisplay(key, quotaMap[key])

@@ -1,8 +1,3 @@
-/** 舊鍵 → 正式鍵 */
-export const LEGACY_FEATURE_KEY_MAP = Object.freeze({
-	access_security: "intercom"
-});
-
 /** quotas 保留鍵：所有「點」共用一個點數池（不是 feature key，不可放進 features[]） */
 export const POINTS_POOL_KEY = "points_pool";
 
@@ -32,11 +27,9 @@ export const FEATURE_META = Object.freeze({
 	security: { label: "保全系統", unit: "pool" }
 });
 
-export const FEATURE_LABELS = Object.freeze({
-	...Object.fromEntries(Object.entries(FEATURE_META).map(([k, v]) => [k, v.label])),
-	access_security: "對講系統",
-	visitor: "訪客系統"
-});
+export const FEATURE_LABELS = Object.freeze(
+	Object.fromEntries(Object.entries(FEATURE_META).map(([key, meta]) => [key, meta.label]))
+);
 
 export const CENTRAL_FEATURES = Object.freeze(Object.keys(FEATURE_META));
 
@@ -48,33 +41,15 @@ export const CONSTRUCTION_FEATURES = Object.freeze([
 	"roll_call"
 ]);
 
-/** Mongoose enum：正式鍵＋舊鍵 */
-export const LICENSE_FEATURE_ENUM = Object.freeze([...CENTRAL_FEATURES, "access_security", "visitor"]);
-
-export const normalizeFeatureKey = (featureKey) => {
-	if (typeof featureKey !== "string") return featureKey;
-	return Object.hasOwn(LEGACY_FEATURE_KEY_MAP, featureKey) ? LEGACY_FEATURE_KEY_MAP[featureKey] : featureKey;
-};
-
-export const getFeatureUnit = (featureKey) => {
-	const key = normalizeFeatureKey(featureKey);
-	return FEATURE_META[key]?.unit || "devices";
-};
+export const getFeatureUnit = (featureKey) => FEATURE_META[featureKey]?.unit || "devices";
 
 export const isPointsPoolMember = (featureKey) => getFeatureUnit(featureKey) === "pool";
 
 /** features[] 內是否有任何點數會計入共用池的模組（含 elevator 的 DI 點） */
 export const hasPointsPoolConsumer = (features) =>
-	Array.isArray(features) &&
-	features.some((f) => {
-		const key = normalizeFeatureKey(f);
-		return key === "elevator" || isPointsPoolMember(key);
-	});
+	Array.isArray(features) && features.some((feature) => feature === "elevator" || isPointsPoolMember(feature));
 
-export const getFeatureLabel = (featureKey) => {
-	const key = normalizeFeatureKey(featureKey);
-	return FEATURE_LABELS[key] || FEATURE_LABELS[featureKey] || featureKey;
-};
+export const getFeatureLabel = (featureKey) => FEATURE_LABELS[featureKey] || featureKey;
 
 /** 共用點數池顯示（台／點 UI、Email、PDF 共用） */
 export const formatPointsPoolDisplay = (poolQuota) => {
@@ -83,27 +58,10 @@ export const formatPointsPoolDisplay = (poolQuota) => {
 	return `${maxPoints} 點`;
 };
 
-/**
- * UI／Email／PDF：依單位格式化（台／共用池）
- * 舊格式（池成員 maxDevices、電梯 maxPoints）尚未換算前仍可顯示
- */
+/** UI／Email：點數模組顯示「共用點數池」，其餘依 maxDevices 顯示台數 */
 export const formatQuotaDisplay = (featureKey, quota) => {
-	const unit = getFeatureUnit(featureKey);
-	const isObject = quota != null && typeof quota === "object" && !Array.isArray(quota);
-
-	const fmt = (n, suffix) => {
-		if (n === undefined || n === null || n === "") return null;
-		return `${n} ${suffix}`;
-	};
-
-	if (unit === "pool") {
-		const legacyPoints = isObject ? fmt(quota.maxDevices, "點") : null;
-		return legacyPoints ? `${legacyPoints}（舊格式）` : "共用點數池";
-	}
-
-	if (!isObject) return "不限";
-	const devices = fmt(quota.maxDevices, "台");
-	const legacyPoints = featureKey === "elevator" ? fmt(quota.maxPoints, "點") : null;
-	if (devices && legacyPoints) return `${devices}／${legacyPoints}（舊格式）`;
-	return devices || (legacyPoints ? `${legacyPoints}（舊格式）` : "不限");
+	if (isPointsPoolMember(featureKey)) return "共用點數池";
+	const maxDevices = quota?.maxDevices;
+	if (maxDevices === undefined || maxDevices === null || maxDevices === "") return "不限";
+	return `${maxDevices} 台`;
 };

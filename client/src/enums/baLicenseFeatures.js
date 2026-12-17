@@ -37,25 +37,18 @@ const CONSTRUCTION_KEYS = Object.freeze([
 
 const FEATURE_BY_VALUE = Object.freeze(Object.fromEntries(BA_FEATURES.map((f) => [f.value, f])))
 
-export const normalizeFeatureKey = (featureKey) =>
-  featureKey === 'access_security' ? 'intercom' : featureKey
-
-export const getFeatureUnit = (featureKey) =>
-  FEATURE_BY_VALUE[normalizeFeatureKey(featureKey)]?.unit || 'devices'
+export const getFeatureUnit = (featureKey) => FEATURE_BY_VALUE[featureKey]?.unit || 'devices'
 
 export const isPointsPoolMember = (featureKey) => getFeatureUnit(featureKey) === 'pool'
 
 export const usesPointsPool = (featureKey) =>
-  normalizeFeatureKey(featureKey) === 'elevator' || isPointsPoolMember(featureKey)
+  featureKey === 'elevator' || isPointsPoolMember(featureKey)
 
 /** features 內是否有任何點數會計入共用池的模組（含 elevator 的 DI 點） */
 export const hasPointsPoolConsumer = (features) =>
   Array.isArray(features) && features.some(usesPointsPool)
 
-export const getFeatureLabel = (featureKey) => {
-  const key = normalizeFeatureKey(featureKey)
-  return FEATURE_BY_VALUE[key]?.label || (featureKey === 'visitor' ? '訪客系統' : featureKey)
-}
+export const getFeatureLabel = (featureKey) => FEATURE_BY_VALUE[featureKey]?.label || featureKey
 
 export const getAllowedFeatureKeysByProfile = (deploymentProfile) => {
   if (deploymentProfile === 'construction') return [...CONSTRUCTION_KEYS]
@@ -72,39 +65,10 @@ export const formatPointsPoolDisplay = (poolQuota) => {
   return `${maxPoints} 點`
 }
 
-/** 舊格式（池成員 maxDevices、電梯 maxPoints）尚未換算前仍可顯示 */
+/** 點數模組顯示「共用點數池」，其餘依 maxDevices 顯示台數 */
 export const formatQuotaDisplay = (featureKey, quota) => {
-  const unit = getFeatureUnit(featureKey)
-  const isObject = quota != null && typeof quota === 'object' && !Array.isArray(quota)
-
-  const fmt = (n, suffix) => {
-    if (n === undefined || n === null || n === '') return null
-    return `${n} ${suffix}`
-  }
-
-  if (unit === 'pool') {
-    const legacyPoints = isObject ? fmt(quota.maxDevices, '點') : null
-    return legacyPoints ? `${legacyPoints}（舊格式）` : '共用點數池'
-  }
-
-  if (!isObject) return '不限'
-  const devices = fmt(quota.maxDevices, '台')
-  const legacyPoints = normalizeFeatureKey(featureKey) === 'elevator' ? fmt(quota.maxPoints, '點') : null
-  if (devices && legacyPoints) return `${devices}／${legacyPoints}（舊格式）`
-  return devices || (legacyPoints ? `${legacyPoints}（舊格式）` : '不限')
-}
-
-/** 顯示用：舊 access_security → intercom，略過 visitor */
-export const normalizeFeaturesForDisplay = (features) => {
-  const list = Array.isArray(features) ? features : []
-  const out = []
-  const seen = new Set()
-  for (const raw of list) {
-    const key = normalizeFeatureKey(raw)
-    if (key === 'visitor') continue
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(key)
-  }
-  return out
+  if (isPointsPoolMember(featureKey)) return '共用點數池'
+  const maxDevices = quota?.maxDevices
+  if (maxDevices === undefined || maxDevices === null || maxDevices === '') return '不限'
+  return `${maxDevices} 台`
 }

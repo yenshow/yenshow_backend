@@ -20,11 +20,11 @@ import {
 	getLicenseCatalog,
 	linkPendingExtensionsToMainLicenseKey,
 	normalizeDeploymentProfile,
-	normalizeLicensePayloadForBa,
+	buildLicenseBaPayload,
 	parseCreateLicenseBody,
 	parseExtendLicenseBody,
 	prepareFeaturesAndQuotasForPersist,
-	rewriteLicenseFeaturesForIssue,
+	assertLicenseReadyForIssue,
 	saveLicenseAttachment,
 	serializeLicense,
 	trimAccount
@@ -286,7 +286,7 @@ export const reviewLicense = async (req, res) => {
 		license.parentLicenseId = null;
 	}
 
-	rewriteLicenseFeaturesForIssue(license);
+	assertLicenseReadyForIssue(license);
 	await applyLicenseKeysForAvailable(license, "review");
 	license.status = "available";
 	license.reviewer = req.crmActor.name || req.crmActor.account;
@@ -314,7 +314,7 @@ export const exportLicensePdf = async (req, res) => {
 	const lk = trimAccount(license.licenseKey);
 	if (!lk) throw ApiError.badRequest("此授權尚未產生 License Key，無法輸出 PDF");
 
-	const { features, quotas } = normalizeLicensePayloadForBa(license);
+	const { features, quotas } = buildLicenseBaPayload(license);
 	const profile = normalizeDeploymentProfile(license.deploymentProfile);
 	const buffer = await buildBaSystemLicensePdfBuffer({
 		customerName: license.customerName || "",

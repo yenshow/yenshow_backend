@@ -2,7 +2,7 @@ import { StatusCodes } from "http-status-codes";
 import { ApiError, successResponse } from "../../utils/responseHandler.js";
 import { signLicensePayload } from "../../utils/licenseSign.js";
 import License from "../../models/License.js";
-import { normalizeLicensePayloadForBa } from "../../services/licenseShared.js";
+import { buildLicenseBaPayload } from "../../services/licenseShared.js";
 
 const STATUS_MESSAGES = {
 	pending: "審核中",
@@ -37,10 +37,10 @@ const resolveResponseFingerprint = (license, parentLicense) =>
 
 /**
  * 線上 API 回應格式（不含 customerName、usedAt，加入 deviceFingerprint）
- * features／quotas 對 BA 一律正式 18 鍵（access_security → intercom）
+ * features／quotas 為正式 18 鍵格式
  */
 const formatLicenseResult = (license, { parentLicense = null } = {}) => {
-	const { features, quotas } = normalizeLicensePayloadForBa(license);
+	const { features, quotas } = buildLicenseBaPayload(license);
 	return {
 		serialNumber: license.serialNumber,
 		licenseKey: license.licenseKey,
@@ -58,7 +58,7 @@ const formatLicenseResult = (license, { parentLicense = null } = {}) => {
  * deviceFingerprint 在簽章範圍內：BA 匯入時比對
  */
 const buildOfflinePayload = (license, { isExtension, parentLicenseKey, parentLicense = null }) => {
-	const { features, quotas } = normalizeLicensePayloadForBa(license);
+	const { features, quotas } = buildLicenseBaPayload(license);
 	return {
 		licenseKey: license.licenseKey,
 		serialNumber: license.serialNumber,

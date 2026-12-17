@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { CENTRAL_FEATURES, isPointsPoolMember } from "../constants/baLicenseFeatures.js";
 import LicenseController from "../controllers/common/licenseController.js";
 import License from "../models/License.js";
+import { migrateLicenseDoc } from "../scripts/mongoDB/licenseQuotaMigration.js";
 import {
-	convertLegacyQuotasToPointsPool,
-	normalizeLicensePayloadForBa,
-	prepareFeaturesAndQuotasForPersist,
-	rewriteLicenseFeaturesForIssue
+	assertLicenseReadyForIssue,
+	buildLicenseBaPayload,
+	prepareFeaturesAndQuotasForPersist
 } from "../services/licenseShared.js";
 
 const prepare = (features, quotas, profile = "central") =>
@@ -17,7 +17,7 @@ test("共用點數依方案開放點數功能，不增加設備功能", () => {
 	const quotas = { points_pool: { maxPoints: 100 } };
 	const central = prepare([], quotas);
 	assert.deepEqual(central.features, CENTRAL_FEATURES.filter(isPointsPoolMember));
-	assert.deepEqual(normalizeLicensePayloadForBa(central), { features: central.features, quotas });
+	assert.deepEqual(buildLicenseBaPayload(central), { features: central.features, quotas });
 	assert.deepEqual(prepare(undefined, quotas, "construction"), {
 		features: ["environment"],
 		quotas
@@ -90,18 +90,73 @@ test("主 LK 只授權設備時，副 LK 可獨立提供共用點數及方案內
 	assert.equal(extensionPayload.deviceFingerprint, mainPayload.deviceFingerprint);
 });
 
-test("既有合約換算與審核保留原點數功能，新申請的舊配額可換算後開放方案功能", () => {
-	const legacy = { features: ["lighting"], quotas: { lighting: { maxDevices: 12 } } };
-	const converted = convertLegacyQuotasToPointsPool(legacy.features, legacy.quotas);
-	assert.deepEqual(normalizeLicensePayloadForBa({ ...legacy, quotas: converted.quotas }), {
-		features: ["lighting"],
-		quotas: { points_pool: { maxPoints: 12 } }
+test("舊格式配額不再被接受：寫入與審核都必須使用 points_pool", () => {
+	const legacyQuotas = { lighting: { maxDevices: 12 } };
+	assert.throws(() => prepare(["lighting"], legacyQuotas), { statusCode: 400 });
+	assert.throws(() => prepare(["elevator"], { points_pool: { maxPoints: 1 }, elevator: { maxPoints: 4 } }), {
+		statusCode: 400
 	});
-	rewriteLicenseFeaturesForIssue(legacy);
-	assert.deepEqual(legacy.features, ["lighting"]);
-	assert.deepEqual(legacy.quotas, { lighting: { maxDevices: 12 } });
+	assert.throws(() => prepare(["access_security"], null), { statusCode: 400 });
+	assert.throws(() => assertLicenseReadyForIssue({ features: ["lighting"], quotas: legacyQuotas }), {
+		statusCode: 400
+	});
 
-	const newLicense = prepare(legacy.features, legacy.quotas);
-	assert.ok(newLicense.features.includes("environment"));
-	assert.deepEqual(newLicense.quotas, { points_pool: { maxPoints: 12 } });
+	const current = { features: ["lighting"], quotas: { points_pool: { maxPoints: 12 } } };
+	assertLicenseReadyForIssue(current);
+	assert.deepEqual(current, { features: ["lighting"], quotas: { points_pool: { maxPoints: 12 } } });
+});
+
+test("批次升級：池成員與電梯舊點數加總成 points_pool，並保留已簽功能", () => {
+	const result = migrateLicenseDoc({
+		features: ["lighting", "hvac", "elevator", "surveillance"],
+		quotas: {
+			lighting: { maxDevices: 2 },
+			hvac: { maxDevices: 3 },
+			elevator: { maxDevices: 2, maxPoints: 5 },
+			surveillance: { maxDevices: 4 }
+		}
+	});
+	assert.deepEqual(result.fields, {
+		features: ["lighting", "hvac", "elevator", "surveillance"],
+		quotas: {
+			elevator: { maxDevices: 2 },
+			surveillance: { maxDevices: 4 },
+			points_pool: { maxPoints: 10 }
+		}
+	});
+	assert.equal(result.poolMaxPoints, 10);
+	assert.equal(result.formula, "lighting=2 + hvac=3 + elevator.maxPoints=5 = 10");
+	assertLicenseReadyForIssue({ deploymentProfile: "central", ...result.fields });
+});
+
+test("批次升級：有池成員為不限則不簽 points_pool；已有 points_pool 以它為準", () => {
+	const unlimited = migrateLicenseDoc({ features: ["lighting", "hvac"], quotas: { lighting: { maxDevices: 2 } } });
+	assert.deepEqual(unlimited.fields.quotas, null);
+	assert.equal(unlimited.poolMaxPoints, null);
+
+	const explicit = migrateLicenseDoc({
+		features: ["lighting"],
+		quotas: { lighting: { maxDevices: 2 }, points_pool: { maxPoints: 50 } }
+	});
+	assert.deepEqual(explicit.fields.quotas, { points_pool: { maxPoints: 50 } });
+});
+
+test("批次升級：access_security、visitor、center 轉為正式格式，新格式與重跑不再變動", () => {
+	const result = migrateLicenseDoc({
+		deploymentProfile: "center",
+		features: ["access_security", "intercom", "visitor", "surveillance"],
+		quotas: { access_security: { maxDevices: 3 }, intercom: { maxDevices: 5 }, visitor: { maxDevices: 1 } }
+	});
+	assert.deepEqual(result.fields, {
+		features: ["intercom", "surveillance"],
+		quotas: { intercom: { maxDevices: 5 } },
+		deploymentProfile: "central"
+	});
+
+	assert.equal(migrateLicenseDoc({ features: ["intercom"], quotas: { intercom: { maxDevices: 5 } } }), null);
+	assert.equal(
+		migrateLicenseDoc({ features: ["lighting"], quotas: { points_pool: { maxPoints: 12 } } }),
+		null
+	);
+	assert.equal(migrateLicenseDoc({ features: ["surveillance"], quotas: null }), null);
 });

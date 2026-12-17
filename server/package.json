@@ -12,6 +12,7 @@
     "migrate-product": "node scripts/mongoDB/migrate-product.js",
     "export-users": "node scripts/mongoDB/export-users.js",
     "migrate-documents": "node scripts/mongoDB/migrate-documents-to-by-lang.js",
+    "migrate-license-quotas": "node scripts/mongoDB/convert-quotas-to-points-pool.js",
 		"fix-license-indexes": "node scripts/fix-license-indexes.js"
   },
   "keywords": [],
