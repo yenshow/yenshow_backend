@@ -5,7 +5,7 @@ export const POINTS_POOL_KEYS = Object.freeze([DI_POINTS_KEY, DO_POINTS_KEY]);
 export const LEGACY_POINTS_POOL_KEY = "points_pool";
 
 /**
- * BA central 白名單 18 鍵（與 BA FEATURE_KEYS_CENTRAL 完全一致）
+ * 全部授權模組（所有方案的聯集；各方案可簽發的子集見 CENTRAL_FEATURES／CONSTRUCTION_FEATURES）
  * unit：devices=台數（wire：maxDevices）；pool=點數計入 DI／DO 點數池（quotas.di_points / do_points.maxPoints）
  * elevator：台數用 maxDevices；樓層偵測 DI 點走 DI 點數池
  */
@@ -20,6 +20,7 @@ export const FEATURE_META = Object.freeze({
 	power: { label: "電力系統", unit: "pool" },
 	energy: { label: "能源管理系統", unit: "pool" },
 	fire: { label: "消防系統", unit: "pool" },
+	fire_warning: { label: "火災預警", unit: "devices" },
 	emergency_rescue: { label: "緊急求救", unit: "pool" },
 	smoke_alarm: { label: "煙霧警報", unit: "pool" },
 	environment: { label: "環境品質", unit: "pool" },
@@ -34,7 +35,10 @@ export const FEATURE_LABELS = Object.freeze(
 	Object.fromEntries(Object.entries(FEATURE_META).map(([key, meta]) => [key, meta.label]))
 );
 
-export const CENTRAL_FEATURES = Object.freeze(Object.keys(FEATURE_META));
+export const ALL_FEATURES = Object.freeze(Object.keys(FEATURE_META));
+
+/** YSOP 可簽發模組：不提供時段簽到 */
+export const CENTRAL_FEATURES = Object.freeze(ALL_FEATURES.filter((key) => key !== "roll_call"));
 
 export const CONSTRUCTION_FEATURES = Object.freeze([
 	"people_counting",
@@ -43,6 +47,29 @@ export const CONSTRUCTION_FEATURES = Object.freeze([
 	"vehicle_access",
 	"roll_call"
 ]);
+
+/** 各方案新增主 LK 的基本數量（表單預填，可修改；格式同 quotas） */
+export const PROFILE_BASE_QUOTAS = Object.freeze({
+	central: Object.freeze({
+		people_counting: { maxDevices: 2 },
+		vehicle_access: { maxDevices: 2 },
+		surveillance: { maxDevices: 2 },
+		elevator: { maxDevices: 2 },
+		intercom: { maxDevices: 1 },
+		fire_warning: { maxDevices: 1 },
+		multimedia: { maxDevices: 1 },
+		[DI_POINTS_KEY]: { maxPoints: 16 },
+		[DO_POINTS_KEY]: { maxPoints: 2 }
+	}),
+	construction: Object.freeze({
+		people_counting: { maxDevices: 2 },
+		roll_call: { maxDevices: 2 },
+		vehicle_access: { maxDevices: 2 },
+		surveillance: { maxDevices: 2 },
+		[DI_POINTS_KEY]: { maxPoints: 2 },
+		[DO_POINTS_KEY]: { maxPoints: 0 }
+	})
+});
 
 export const getFeatureUnit = (featureKey) => FEATURE_META[featureKey]?.unit || "devices";
 

@@ -261,6 +261,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { buildLicenseQuotasPayload, hasLicenseSelection, syncQuotaDraftWithFeatures } from '@/enums/licenseQuota'
+import { getProfileDefaults } from '@/enums/baLicenseFeatures'
 import LicenseQuotaFields from '@/components/license/LicenseQuotaFields.vue'
 import { isLicenseAttachmentFile } from '@/utils/licenseAttachment.js'
 
@@ -311,6 +312,12 @@ const clearLicenseAttachmentSelection = () => {
   }
 }
 
+const applyProfileDefaults = (deploymentProfile) => {
+  const { features, quotas } = getProfileDefaults(deploymentProfile)
+  licenseDraft.value.features = features
+  quotaDraft.value = quotas
+}
+
 watch(
   () => props.open,
   (isOpen) => {
@@ -323,24 +330,18 @@ watch(
       features: [],
       notes: '',
     }
-    quotaDraft.value = {}
+    applyProfileDefaults('central')
     attemptedQuotaSubmit.value = false
   },
+  { immediate: true },
 )
 
-watch(
-  () => licenseDraft.value.deploymentProfile,
-  () => {
-    const allowed = new Set(
-      props.getAllowedFeatureKeysByProfile(licenseDraft.value.deploymentProfile),
-    )
-    licenseDraft.value.features = (licenseDraft.value.features || []).filter((f) => allowed.has(f))
-  },
-)
+watch(() => licenseDraft.value.deploymentProfile, applyProfileDefaults)
 
 watch(
   () => licenseDraft.value.features,
-  (features) => syncQuotaDraftWithFeatures(quotaDraft.value, features),
+  (features) =>
+    syncQuotaDraftWithFeatures(quotaDraft.value, features, licenseDraft.value.deploymentProfile),
 )
 
 const availableFeatures = computed(() => {

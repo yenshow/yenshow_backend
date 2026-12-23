@@ -31,6 +31,7 @@ const FEATURE_LABELS_EN = {
 	power: "Power",
 	energy: "Energy Management System",
 	fire: "Fire Safety",
+	fire_warning: "Fire Warning",
 	emergency_rescue: "Emergency Rescue",
 	smoke_alarm: "Smoke Alarm",
 	environment: "Environment",

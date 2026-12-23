@@ -10,6 +10,7 @@ import {
 	FEATURE_LABELS,
 	FEATURE_META,
 	LEGACY_POINTS_POOL_KEY,
+	PROFILE_BASE_QUOTAS,
 	formatQuotaDisplay,
 	getFeatureLabel,
 	getFeatureUnit,
@@ -50,18 +51,26 @@ export const buildLicenseBaPayload = (license) => {
 	};
 };
 
+/** 新增主 LK 的預填值：features＝基本數量中的設備模組，quotas＝基本數量（深拷貝） */
+const buildProfileDefaults = (deploymentProfile) => {
+	const quotas = structuredClone(PROFILE_BASE_QUOTAS[deploymentProfile]);
+	return { features: Object.keys(quotas).filter((key) => !isPointsPoolKey(key)), quotas };
+};
+
 export const getLicenseCatalog = () => ({
 	product: "BA-system",
 	profiles: [
 		{
 			value: "central",
 			label: "YSOP 中央管理平台",
-			features: [...CENTRAL_FEATURES]
+			features: [...CENTRAL_FEATURES],
+			defaults: buildProfileDefaults("central")
 		},
 		{
 			value: "construction",
 			label: "YSOS 工地管理平台",
-			features: [...CONSTRUCTION_FEATURES]
+			features: [...CONSTRUCTION_FEATURES],
+			defaults: buildProfileDefaults("construction")
 		}
 	],
 	featureLabels: { ...FEATURE_LABELS },

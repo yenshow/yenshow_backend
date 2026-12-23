@@ -8,6 +8,7 @@ import { buildMigratedDiDoQuotas } from "../scripts/mongoDB/licenseQuotaMigratio
 import {
 	assertLicenseReadyForIssue,
 	buildLicenseBaPayload,
+	getLicenseCatalog,
 	prepareFeaturesAndQuotasForPersist
 } from "../services/licenseShared.js";
 import { verifyLicensePayloadSignature } from "../utils/licenseSign.js";
@@ -25,6 +26,32 @@ test("主 LK 設定 DI／DO 點數依方案開放點數功能，不增加設備�
 		features: ["environment"],
 		quotas: { di_points: { maxPoints: 80 } }
 	});
+});
+
+test("目錄提供各方案基本數量，預填值可直接送出；YSOP 不提供時段簽到", () => {
+	const profiles = Object.fromEntries(getLicenseCatalog().profiles.map((p) => [p.value, p]));
+	assert.ok(!profiles.central.features.includes("roll_call"));
+	assert.ok(profiles.construction.features.includes("roll_call"));
+	assert.throws(() => prepare(["roll_call"], { roll_call: { maxDevices: 2 } }), { statusCode: 400 });
+
+	assert.deepEqual(profiles.construction.defaults, {
+		features: ["people_counting", "roll_call", "vehicle_access", "surveillance"],
+		quotas: {
+			people_counting: { maxDevices: 2 },
+			roll_call: { maxDevices: 2 },
+			vehicle_access: { maxDevices: 2 },
+			surveillance: { maxDevices: 2 },
+			di_points: { maxPoints: 2 },
+			do_points: { maxPoints: 0 }
+		}
+	});
+
+	for (const { value, defaults } of Object.values(profiles)) {
+		const result = prepare(defaults.features, defaults.quotas, value);
+		assert.deepEqual(result.quotas, defaults.quotas);
+	}
+	assert.equal(profiles.central.defaults.quotas.di_points.maxPoints, 16);
+	assert.equal(profiles.central.defaults.quotas.fire_warning.maxDevices, 1);
 });
 
 test("只帶 di_points 不帶 do_points 時，do_points 不輸出（不限）；0 點仍是明確配額", () => {
@@ -73,8 +100,27 @@ const callLicenseApi = async (handler, body) => {
 };
 
 const mockLicenses = (t, licenses) => {
-	const byKey = new Map(licenses.map((license) => [license.licenseKey, license]));
-	t.mock.method(License, "findOne", async ({ licenseKey }) => byKey.get(licenseKey));
+	const byKey = new Map();
+	const byId = new Map();
+	for (const license of licenses) {
+		license._id ??= license.licenseKey;
+		byKey.set(license.licenseKey, license);
+		byId.set(license._id, license);
+	}
+	t.mock.method(License, "findOne", async ({ licenseKey }) => {
+		const doc = byKey.get(licenseKey);
+		return doc ? { ...doc } : null;
+	});
+	t.mock.method(License, "findById", async (id) => {
+		const doc = byId.get(id);
+		return doc ? { ...doc } : null;
+	});
+	t.mock.method(License, "updateOne", async (filter, update) => {
+		const doc = byId.get(filter._id);
+		if (!doc || doc.status !== filter.status) return { matchedCount: 0 };
+		Object.assign(doc, update.$set);
+		return { matchedCount: 1 };
+	});
 	t.mock.method(console, "error", () => {});
 };
 
@@ -88,15 +134,13 @@ test("副 LK 可純加 DO 點數（features: []），線上主 LK／離線副 LK
 		}),
 		licenseKey: "MAIN-XXXX",
 		serialNumber: "SN-0001",
-		status: "available",
-		async save() {}
+		status: "available"
 	};
 	const extension = {
 		...prepare([], { do_points: { maxPoints: 50 } }, "central", { isExtension: true }),
 		licenseKey: "EXT-0001",
 		parentLicenseKey: main.licenseKey,
-		status: "available",
-		async save() {}
+		status: "available"
 	};
 
 	assert.deepEqual(extension.features, []);
@@ -128,15 +172,13 @@ test("線上副 LK 帶 parentLicenseKey；同指紋重送回完整成功；異�
 		...prepare(["surveillance"], { surveillance: { maxDevices: 4 }, di_points: { maxPoints: 400 } }),
 		licenseKey: "MAIN-0001",
 		serialNumber: "SN-0001",
-		status: "available",
-		async save() {}
+		status: "available"
 	};
 	const extension = {
 		...prepare([], { do_points: { maxPoints: 50 } }, "central", { isExtension: true }),
 		licenseKey: "EXT-0001",
 		parentLicenseKey: main.licenseKey,
-		status: "available",
-		async save() {}
+		status: "available"
 	};
 	const pending = { ...extension, licenseKey: "EXT-PENDING", status: "pending" };
 	mockLicenses(t, [main, extension, pending]);
@@ -180,6 +222,36 @@ test("線上副 LK 帶 parentLicenseKey；同指紋重送回完整成功；異�
 		message: "找不到對應的授權，請確認 License Key 是否正確",
 		statusCode: 404
 	});
+});
+
+test("併發啟用同一張 available LK：異指紋僅一方成功、同指紋皆回成功", async (t) => {
+	const main = {
+		...prepare(["surveillance"], { surveillance: { maxDevices: 2 } }),
+		licenseKey: "RACE-MAIN",
+		serialNumber: "SN-RACE",
+		status: "available"
+	};
+	mockLicenses(t, [main]);
+
+	const [resA, resB] = await Promise.all([
+		callLicenseApi(LicenseController.activate, { licenseKey: "RACE-MAIN", deviceFingerprint: "fp-A" }),
+		callLicenseApi(LicenseController.activate, { licenseKey: "RACE-MAIN", deviceFingerprint: "fp-B" })
+	]);
+	assert.equal(resA.statusCode, 200);
+	assert.equal(resA.json.result.deviceFingerprint, "fp-A");
+	assert.equal(resB.statusCode, 403);
+	assert.equal(resB.json.code, "LICENSE_ALREADY_USED");
+	assert.equal(main.deviceFingerprint, "fp-A");
+
+	main.status = "available";
+	main.deviceFingerprint = null;
+	const [same1, same2] = await Promise.all([
+		callLicenseApi(LicenseController.activate, { licenseKey: "RACE-MAIN", deviceFingerprint: "fp-C" }),
+		callLicenseApi(LicenseController.activate, { licenseKey: "RACE-MAIN", deviceFingerprint: "fp-C" })
+	]);
+	assert.equal(same1.statusCode, 200);
+	assert.equal(same2.statusCode, 200);
+	assert.deepEqual(same1.json.result, same2.json.result);
 });
 
 test("遷移工具 buildMigratedDiDoQuotas 正確移除 points_pool 並寫入 DI／DO", () => {

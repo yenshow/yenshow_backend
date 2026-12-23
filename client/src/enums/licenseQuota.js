@@ -1,20 +1,19 @@
 import {
   POINTS_POOL_FIELDS,
+  getDefaultMaxDevices,
   hasPointsPoolQuota,
   isPointsPoolKey,
   isPointsPoolMember,
 } from '@/enums/baLicenseFeatures'
 
-const getDefaultMaxDevicesByFeature = (featureKey) => (featureKey === 'surveillance' ? 4 : 2)
-
-export const syncQuotaDraftWithFeatures = (quotaDraft, features) => {
+export const syncQuotaDraftWithFeatures = (quotaDraft, features, deploymentProfile) => {
   for (const key of Object.keys(quotaDraft)) {
     if (!isPointsPoolKey(key) && !features.includes(key)) delete quotaDraft[key]
   }
 
   for (const feature of features) {
     if (!isPointsPoolMember(feature)) {
-      quotaDraft[feature] ??= { maxDevices: getDefaultMaxDevicesByFeature(feature) }
+      quotaDraft[feature] ??= { maxDevices: getDefaultMaxDevices(deploymentProfile, feature) }
     }
   }
 }

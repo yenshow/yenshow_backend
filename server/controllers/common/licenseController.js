@@ -4,6 +4,9 @@ import { signLicensePayload } from "../../utils/licenseSign.js";
 import License from "../../models/License.js";
 import { buildLicenseBaPayload } from "../../services/licenseShared.js";
 
+const licenseNotFoundError = () =>
+	ApiError.notFound("找不到對應的授權，請確認 License Key 是否正確", { code: "LICENSE_NOT_FOUND" });
+
 /**
  * 用 licenseKey 查詢授權（所有 API 統一用 LK）
  */
@@ -12,19 +15,17 @@ const findLicenseByKey = async (licenseKey) => {
 		throw ApiError.badRequest("需要提供 licenseKey", { code: "MISSING_LICENSE_KEY" });
 	}
 	const license = await License.findOne({ licenseKey });
-	if (!license) {
-		throw ApiError.notFound("找不到對應的授權，請確認 License Key 是否正確", { code: "LICENSE_NOT_FOUND" });
-	}
+	if (!license) throw licenseNotFoundError();
 	return license;
 };
 
 /**
- * 線上回應 result（不含 customerName、usedAt）
+ * 線上回應 result（不含 customerName、usedAt）；啟用成功後狀態必為 active，指紋即本次請求指紋
  * - 主 LK：帶 serialNumber
  * - 副 LK：必帶 parentLicenseKey（BA 核對須等於本機主 LK），不帶 serialNumber
  * - deviceFingerprint：副 LK 已驗證等於主 LK 綁定的指紋
  */
-const buildActivationResult = (license) => {
+const buildActivationResult = (license, deviceFingerprint) => {
 	const isExtension = Boolean(license.parentLicenseKey);
 	return {
 		licenseKey: license.licenseKey,
@@ -33,17 +34,20 @@ const buildActivationResult = (license) => {
 		product: license.product,
 		deploymentProfile: license.deploymentProfile || "central",
 		...buildLicenseBaPayload(license),
-		status: license.status,
-		deviceFingerprint: license.deviceFingerprint
+		status: "active",
+		deviceFingerprint
 	};
 };
 
-/** 離線回應檔 payload：線上 result ＋ activatedAt；主 LK 的 parentLicenseKey 為 null（簽章範圍內） */
-const buildOfflinePayload = (license) => ({
-	...buildActivationResult(license),
-	parentLicenseKey: license.parentLicenseKey || null,
-	activatedAt: new Date().toISOString()
-});
+/** 離線回應檔：線上 result ＋ activatedAt ＋ signature；主 LK 的 parentLicenseKey 為 null（簽章範圍內） */
+const buildSignedOfflineResult = (license, deviceFingerprint) => {
+	const payload = {
+		...buildActivationResult(license, deviceFingerprint),
+		parentLicenseKey: license.parentLicenseKey || null,
+		activatedAt: new Date().toISOString()
+	};
+	return { ...payload, signature: signLicensePayload(payload) };
+};
 
 /**
  * 驗證副 LK 的主 LK 狀態與設備指紋一致性
@@ -67,35 +71,58 @@ const assertParentLicenseActive = async (license, deviceFingerprint) => {
 };
 
 /**
- * 線上／離線共用：檢查後於記憶體標記為 active（由呼叫端決定何時 save）
- * - available：首次啟用
- * - active 且指紋相同：重送，回傳完整成功回應（BA 拒收時不寫帳本，現場會用同一 LK 重試）
+ * 檢查授權可否由此設備啟用
+ * - available：首次啟用 → false
+ * - active 且指紋相同：重送 → true（BA 拒收時不寫帳本，現場會用同一 LK 重試）
  * - active 但指紋不同：已在其他設備使用
  * - 其他（pending）：尚未可啟用
- * @returns {{ license: object, isResend: boolean }}
+ * @returns {boolean} isResend
  */
-const prepareActivation = async ({ licenseKey, deviceFingerprint }, activationMethod) => {
-	if (!deviceFingerprint) {
-		throw ApiError.badRequest("需要提供 deviceFingerprint（設備指紋）", { code: "MISSING_DEVICE_FINGERPRINT" });
-	}
-
-	const license = await findLicenseByKey(licenseKey);
+const assertActivatable = (license, deviceFingerprint) => {
 	const isResend = license.status === "active";
-
 	if (isResend && license.deviceFingerprint !== deviceFingerprint) {
 		throw ApiError.forbidden("此授權已在其他設備啟用", { code: "LICENSE_ALREADY_USED" });
 	}
 	if (!isResend && license.status !== "available") {
 		throw ApiError.forbidden("授權尚未審核通過，無法啟用", { code: "LICENSE_INACTIVE", status: license.status });
 	}
+	return isResend;
+};
+
+/**
+ * 原子寫入 active：僅在 status 仍為 available 時更新，避免併發覆蓋 deviceFingerprint
+ * 未命中時依最新狀態判斷（同指紋＝重送成功；異指紋＝LICENSE_ALREADY_USED）
+ */
+const commitActivation = async (licenseId, deviceFingerprint, activationMethod) => {
+	const { matchedCount } = await License.updateOne(
+		{ _id: licenseId, status: "available" },
+		{ $set: { status: "active", deviceFingerprint, activationMethod } }
+	);
+	if (matchedCount > 0) return;
+
+	const current = await License.findById(licenseId);
+	if (!current) throw licenseNotFoundError();
+	if (!assertActivatable(current, deviceFingerprint)) {
+		await commitActivation(licenseId, deviceFingerprint, activationMethod);
+	}
+};
+
+/**
+ * 線上／離線共用啟用流程：檢查 → 產生回應（離線含簽章）→ 首次啟用才原子寫入
+ * 先產生回應再寫入，簽章失敗時授權不會被鎖住
+ */
+const activateLicense = async ({ licenseKey, deviceFingerprint }, activationMethod, buildResult) => {
+	if (!deviceFingerprint) {
+		throw ApiError.badRequest("需要提供 deviceFingerprint（設備指紋）", { code: "MISSING_DEVICE_FINGERPRINT" });
+	}
+
+	const license = await findLicenseByKey(licenseKey);
+	const isResend = assertActivatable(license, deviceFingerprint);
 	if (license.parentLicenseKey) await assertParentLicenseActive(license, deviceFingerprint);
 
-	if (!isResend) {
-		license.status = "active";
-		license.deviceFingerprint = deviceFingerprint;
-		license.activationMethod = activationMethod;
-	}
-	return { license, isResend };
+	const result = buildResult(license, deviceFingerprint);
+	if (!isResend) await commitActivation(license._id, deviceFingerprint, activationMethod);
+	return result;
 };
 
 /**
@@ -115,10 +142,8 @@ class LicenseController {
 	 */
 	static async activate(req, res, next) {
 		try {
-			const { license, isResend } = await prepareActivation(req.body, "online");
-			if (!isResend) await license.save();
-
-			return successResponse(res, StatusCodes.OK, "授權啟用成功", { result: buildActivationResult(license) });
+			const result = await activateLicense(req.body, "online", buildActivationResult);
+			return successResponse(res, StatusCodes.OK, "授權啟用成功", { result });
 		} catch (error) {
 			console.error("啟用授權失敗:", error);
 			next(error);
@@ -130,17 +155,12 @@ class LicenseController {
 	 * POST /api/license/offline-activate
 	 *
 	 * 統一處理主 LK 首次啟用與副 LK 功能追加；同 LK、同指紋重送時重新產生回應檔。
-	 * 簽章成功後才寫入 active，避免簽章失敗時授權被鎖住。
 	 * Request body: { licenseKey, deviceFingerprint }
 	 */
 	static async offlineActivate(req, res, next) {
 		try {
-			const { license, isResend } = await prepareActivation(req.body, "offline");
-			const payload = buildOfflinePayload(license);
-			const signature = signLicensePayload(payload);
-			if (!isResend) await license.save();
-
-			return successResponse(res, StatusCodes.OK, "離線授權啟用成功", { result: { ...payload, signature } });
+			const result = await activateLicense(req.body, "offline", buildSignedOfflineResult);
+			return successResponse(res, StatusCodes.OK, "離線授權啟用成功", { result });
 		} catch (error) {
 			console.error("離線授權啟用失敗:", error);
 			next(error);

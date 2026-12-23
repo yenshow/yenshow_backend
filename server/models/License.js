@@ -1,5 +1,5 @@
 import { Schema, model } from "mongoose";
-import { CENTRAL_FEATURES } from "../constants/baLicenseFeatures.js";
+import { ALL_FEATURES } from "../constants/baLicenseFeatures.js";
 
 /**
  * 授權資料模型（主 LK / 副 LK 共用同一張集合）
@@ -31,9 +31,9 @@ const licenseSchema = new Schema(
 		},
 		features: {
 			type: [String],
-			enum: [...CENTRAL_FEATURES],
+			enum: [...ALL_FEATURES],
 			default: [],
-			comment: "授權功能模組（BA 正式 18 鍵）"
+			comment: "授權功能模組（各方案可簽發範圍見 CENTRAL_FEATURES／CONSTRUCTION_FEATURES）"
 		},
 		quotas: {
 			type: Schema.Types.Mixed,

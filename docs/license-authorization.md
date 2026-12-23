@@ -1,143 +1,118 @@
-# BA 系統授權（License / Feature Gate / Quota）— 契約文件
+# BA-system 授權系統規格（SSOT）
 
-> 最後更新：2026-11-12  
-> 本檔為 **授權平台側契約摘要 SSOT**（對齊 BA `FEATURE_KEYS_CENTRAL` 18 鍵與台／點口徑）。  
-> BA 後端實作細節仍以 ba-system 契約為準；**本平台不得改 ba-system 程式**。
+本文件為 YenShow 授權平台（`BA-system`）的唯一規格來源。對接方專用交付文件：
 
----
+- **BA 系統對接**：[docs/交付BA_Agent.md](./交付BA_Agent.md)
+- **CRM 系統對接**：[docs/crm-license/交付CRM_Agent.md](./crm-license/交付CRM_Agent.md)
 
-## 1. 系統概覽
-
-本平台為 **BA（Building Automation）** 提供 **買斷制、以功能模組（Feature）為粒度** 的授權。
-
-### 1.1 主 LK / 副 LK
-
-- **主 License Key（主 LK）**：首次審核產生，代表一份合約，綁定初始功能與設備。
-- **副 License Key（副 LK）**：追加模組時先 `pending`，審核通過後才有 `licenseKey`；隸屬某一主 LK，一主可有多副。
-
-### 1.2 設計原則（摘要）
-
-- 使用者流程（線上／離線）以 **License Key** 為操作鍵；**Serial Number** 僅供後台／稽核。
-- **deviceFingerprint** 為設備識別，線上與離線皆需記錄；平台啟用副 LK 時以 **DB 中主 LK 的指紋**為準。
-- BA 前端不直連平台；由 BA 後端代理呼叫平台並落地本地狀態。
+> **產品邊界**：**訪客 Kiosk 為獨立授權，不列入 `BA-system`**（日後另案設計獨立產品與授權流程）。
 
 ---
 
-## 2. Feature keys（模組授權）
+## 1. 授權模型與生命週期
 
-### 2.1 `LICENSE_DEPLOYMENT_PROFILE`／白名單
+主授權與副授權共用 `License` 集合（`server/models/License.js`）：
 
-| 值 | 說明 |
-| ---- | ---- |
-| `central`（預設） | **18 鍵**（與 BA `FEATURE_KEYS_CENTRAL` 完全一致）：`people_counting`、`roll_call`、`elevator`、`lighting`、`hvac`、`air_circulation`、`drainage`、`power`、`energy`、`fire`、`emergency_rescue`、`smoke_alarm`、`environment`、`surveillance`、`vehicle_access`、`multimedia`、`intercom`、`security` |
-| `construction` | 5 keys：`people_counting`、`environment`、`surveillance`、`vehicle_access`、`roll_call` |
+| 類型 | 識別方式 | 審核後產生 | 說明 |
+|---|---|---|---|
+| **主授權（主 LK）** | `parentLicenseKey === null && parentLicenseId === null` | `serialNumber` + `licenseKey` | 專案基底，綁定單一設備指紋 |
+| **副授權（副 LK）** | `parentLicenseKey` 或 `parentLicenseId` 有值 | 僅 `licenseKey`（無 SN） | 掛在主授權下，追加設備台數、DI／DO 點數或兩者 |
 
-顯示名（平台 UI）：
+狀態流轉：
 
-| key | 顯示名 |
-| --- | --- |
-| `people_counting` | 門禁管理 |
-| `roll_call` | 時段簽到 |
-| `intercom` | 對講系統 |
-| `security` | 保全系統 |
-| （其餘） | 見後台 catalog／`FEATURE_LABELS` |
-
-#### 舊鍵相容
-
-- 舊 `access_security`：**讀取可接受**；**寫出／對 BA 回傳／審核通過落盤一律轉 `intercom`**。
-- 新發 LK／審核通過：**禁止再寫入 `access_security`**。
-- `intercom` 與 `security` **分開**，不可合併。
-- 舊 `visitor` 已自 central 白名單移除；對 BA 回傳時略過。
-
-### 2.2 Feature Gate（後端為準）
-
-- BA 後端 `requireFeature(featureKey)` 未授權回 `403 FEATURE_NOT_LICENSED`。
-- 前端可用授權狀態的 `features[]` 做 UI 鎖頭，但 **是否放行以後端為準**。
-
-### 2.3 `LICENSE_OPEN_ALL_FEATURES`
-
-- 開發／測試用；正式環境請關閉（同時略過 Feature Gate 與 Quota 檢查）。
-
----
-
-## 3. Quota（授權配額：台數／點數）與 Usage
-
-### 3.1 顯示口徑（對客戶／業務／審核 UI）
-
-- **禁止**把所有模組單位都叫「額度」。
-- **台數模組** → 標「台數」，數字後綴「台」。
-- **點數模組** → 不再有個別上限，標「共用點數池」，數字後綴「點」。
-- **elevator** → 台數用「N 台」；樓層偵測 DI 點計入共用點數池。
-- 技術／API／DB 仍可用 `quotas`、`maxDevices`、`maxPoints` 等欄位名；UI label 用「台數上限／共用點數」。
-
-#### 單位對照
-
-**台數（devices）**  
-`people_counting`、`roll_call`、`vehicle_access`、`surveillance`、`multimedia`、`intercom`、`elevator`（梯控主機台數）
-
-**共用點數池（pool）** — 全部計入 `quotas.points_pool.maxPoints`\
-`lighting`、`hvac`、`air_circulation`、`drainage`、`power`、`energy`、`fire`、`emergency_rescue`、`smoke_alarm`、`environment`、`security`，及 `elevator` 的樓層偵測 DI 點\
-（保全 DI 點綁在 `security`；門禁／讀卡機台數歸 `people_counting`，不要另計 security 台）
-
-### 3.2 平台回傳契約（quotas）
-
-```json
-{
-  "features": ["people_counting", "intercom", "security", "lighting", "elevator"],
-  "quotas": {
-    "points_pool": { "maxPoints": 390 },
-    "people_counting": { "maxDevices": 50 },
-    "intercom": { "maxDevices": 20 },
-    "elevator": { "maxDevices": 2 }
-  }
-}
+```
+pending（審核中） →（管理員審核）→ available（可啟用） →（BA 線上／離線啟用）→ active（使用中）
 ```
 
-規則：
-
-- `quotas` key 必須是正式 feature key（不得再出現 `access_security`），唯一例外是保留鍵 `points_pool`（不放進 `features[]`）。
-- 新增主、副 LK 時，可只填 `points_pool.maxPoints`（非負整數），由平台依方案開放其點數功能。選擇電梯須填共用點數。主 LK 填 `0` 表示允許 0 點，副 LK 填 `0` 表示追加 0 點。既有授權維持原功能範圍；未簽點數池仍依舊契約解讀為不限。
-- 池成員**不要再簽** `maxDevices`／`maxPoints`（BA 會忽略）；電梯**不要再簽** `maxPoints`，台數仍用 `elevator.maxDevices`。
-- 台數模組：`maxDevices` 為非負整數；缺 key／`null` → 視為不限。
-- 點的計算：每個 Modbus 位址（設備＋暫存器類型＋位址）算 1 點；感測器每個 enabled 讀值算 1 點；同一點位只能綁在一處。
-- 副 LK 的 `points_pool.maxPoints` 是「追加量」（例：主 300＋副追加 90＝有效 390）。
-
-### 3.3 本地落地與副 LK 合併（BA）
-
-- **主 LK**：覆寫 quotas；主 LK 重新啟用會整份取代本地帳本（副 LK 清空，需再逐張追加）。
-- **副 LK**：台數逐 key **加總**（additive）；`points_pool.maxPoints` 亦加總。無主 LK 時副 LK 啟用被拒（`409 LICENSE_MAIN_REQUIRED`）。
-
-### 3.4 Usage 顯示
-
-- BA usage：台數模組顯示「N 台」；共用點數池顯示「N／上限 點」。
-- Wire：`usedDevices`／`usedPoints`（欄位名不變）。
+- 副授權於主授權仍在 `pending` 時即可申請，但**必須先審核主授權，才能審核副授權**。
+- 副授權啟用前，主授權必須已 `active`，且請求帶入的 `deviceFingerprint` 必須與資料庫中主授權綁定的指紋一致。
+- 管理員可於 YenShow 後台對 `active` 授權執行換機解綁（重設為 `available` 並清空 `deviceFingerprint`）。
 
 ---
 
-## 4. 平台 API（摘要）
+## 2. 方案、功能目錄與基本數量
 
-| 方法 | 路徑 | 用途 |
-| ---- | ---- | ---- |
-| POST | `/api/license/activate` | 線上啟用（主/副 LK）；`result.features`／`result.quotas` 已 normalize |
-| POST | `/api/license/offline-activate` | 離線啟用（回簽名 JSON）；簽章內容含 normalize 後的 features／quotas |
+常數唯一來源：`server/constants/baLicenseFeatures.js`（前端鏡像 `client/src/enums/baLicenseFeatures.js`）。
 
-離線簽名：HMAC-SHA256，金鑰 `LICENSE_SIGN_SECRET`，BA 後端驗簽。
+| `deploymentProfile` | 名稱 | 可簽發鍵數 | 說明 |
+|---|---|---|---|
+| `central` | YSOP 中央管理平台 | 18 鍵 | **不含 `roll_call`（時段簽到）**；含 `fire_warning`（火災預警） |
+| `construction` | YSOS 工地管理平台 | 5 鍵 | `people_counting`、`environment`、`surveillance`、`vehicle_access`、`roll_call` |
 
-離線回應檔的 `deviceFingerprint`（納入簽章，BA 匯入時比對）：
+### 2.1 功能鍵清單（全集 19 鍵）
 
-| 類型 | `deviceFingerprint` |
-| ---- | ---- |
-| 主 LK | 申請檔內（BA 本機）指紋，原樣寫回 |
-| 副 LK（`isExtension=true`，必帶 `licenseKey`） | 平台記錄的主 LK 指紋（與線上 `/activate` 副 LK 回應同義） |
+| key | 中文名稱 | unit | YSOP | YSOS |
+|---|---|:---:|:---:|:---:|
+| `people_counting` | 門禁管理 | `devices` | ✓ | ✓ |
+| `roll_call` | 時段簽到 | `devices` | | ✓ |
+| `elevator` | 電梯管理 | `devices`（樓層偵測 DI 計入 DI 池） | ✓ | |
+| `lighting` | 照明系統 | `pool` | ✓ | |
+| `hvac` | 空調系統 | `pool` | ✓ | |
+| `air_circulation` | 空氣循環 | `pool` | ✓ | |
+| `drainage` | 排水系統 | `pool` | ✓ | |
+| `power` | 電力系統 | `pool` | ✓ | |
+| `energy` | 能源管理系統 | `pool` | ✓ | |
+| `fire` | 消防系統 | `pool` | ✓ | |
+| `fire_warning` | 火災預警 | `devices` | ✓ | |
+| `emergency_rescue` | 緊急求救 | `pool` | ✓ | |
+| `smoke_alarm` | 煙霧警報 | `pool` | ✓ | |
+| `environment` | 環境品質 | `pool` | ✓ | ✓ |
+| `surveillance` | 影像監控 | `devices` | ✓ | ✓ |
+| `vehicle_access` | 車輛進出 | `devices` | ✓ | ✓ |
+| `multimedia` | 多媒體資訊牆席次 | `devices` | ✓ | |
+| `intercom` | 對講系統 | `devices` | ✓ | |
+| `security` | 保全系統 | `pool` | ✓ | |
 
-換機：先對舊指紋解綁，客戶在新機重新產生申請檔，平台重新簽發；BA 不接受沿用舊機回應檔。
+### 2.2 新增主授權基本數量（`PROFILE_BASE_QUOTAS`）
+
+由目錄 API（`GET /api/crm/licenses/catalog` 的 `profiles[].defaults`）對外提供，管理後台與 CRM 新增主授權時依此預填；**切換方案時替換為新方案的預填值**（含 DI／DO 點數）；**追加副授權不預填**。
+
+| 方案 | 預填設備（台） | DI 點數 | DO 點數 |
+|---|---|---|---|
+| YSOP（`central`） | 門禁管理 2、車輛進出 2、影像監控 2、電梯管理 2、對講系統 1、火災預警 1、多媒體資訊牆席次 1 | 16 | 2 |
+| YSOS（`construction`） | 門禁管理 2、時段簽到 2、車輛進出 2、影像監控 2 | 2 | 0 |
 
 ---
 
-## 5. 遷移
+## 3. 配額規則（設備台數 ＋ DI／DO 雙點數池）
 
-平台腳本：`server/scripts/mongoDB/migrate-access-security-to-intercom.js`  
-將 DB 中 `features`／`quotas` 的 `access_security` 轉為 `intercom`。
+| 類別 | Wire 格式 | 規則 |
+|---|---|---|
+| 設備台數（`unit === "devices"`） | `quotas[key].maxDevices` | 非負安全整數（`0` 或正整數）；省略／`null`＝不限。key 必在本次 `features[]` 內。 |
+| DI 點數池（保留鍵 `di_points`） | `quotas.di_points.maxPoints` | 數位輸入 DI、唯讀 AI、環境／能源參數、電梯樓層偵測 DI。不可放進 `features[]`。 |
+| DO 點數池（保留鍵 `do_points`） | `quotas.do_points.maxPoints` | 數位輸出 DO、可寫類比輸出 AO（空調設定溫度、風速）。不可放進 `features[]`。 |
 
-共用點數池換算：`server/scripts/mongoDB/convert-quotas-to-points-pool.js`\
-逐客戶、逐筆人工處理（不批次、不雙寫）。詳見 [license-platform-quota-change-guide.md](./license-platform-quota-change-guide.md) §6。
+- **舊鍵 `points_pool` 已停用**：API 收到即回 `400`。既有資料庫舊授權請用 `npm run migrate-license-quotas`（`server/scripts/mongoDB/migrate-points-pool-to-di-do.js`）盤點與遷移。
+- **空白與 `0`**：空白／`null` 省略該鍵（不限）；`0` 保留送出（該池不允許任何點）。
+- **主 LK 填點數**：自動將該方案所有 `pool` 類功能補入 `features[]`。
+- **副 LK 純加點**：允許 `features: []` 搭配 `di_points`／`do_points`，持久化時保留 `features: []`，由 BA 逐池加總。
+
+---
+
+## 4. 公開啟用 API（供 BA 呼叫）
+
+路由：`server/routes/license.js`，控制器：`server/controllers/common/licenseController.js`。
+
+| 端點 | 用途 | Request Body |
+|---|---|---|
+| `POST /api/license/activate` | 線上啟用（主／副 LK） | `{ licenseKey, deviceFingerprint }` |
+| `POST /api/license/offline-activate` | 離線啟用（主／副 LK，回傳簽章回應檔） | `{ licenseKey, deviceFingerprint }` |
+
+核心行為：
+
+1. **原子啟用**：以 `License.updateOne({ _id, status: "available" }, { $set: { status: "active", deviceFingerprint, activationMethod } })` 條件更新，避免併發覆蓋指紋；若已被另一設備搶先啟用，回 `403 LICENSE_ALREADY_USED`（同指紋併發視為重送成功）。
+2. **同指紋冪等重送**：已 `active` 且 `deviceFingerprint` 相同時，直接回傳完整成功回應（不重複寫入），確保 BA 拒收後現場重試可恢復。
+3. **副 LK 回應必帶 `parentLicenseKey`**（不帶 `serialNumber`）；主 LK 帶 `serialNumber`（線上不帶 `parentLicenseKey`，離線簽章 payload 中 `parentLicenseKey: null`）。
+4. **離線簽章**：HMAC-SHA256（`server/utils/licenseSign.js`，頂層 key 排序）；先簽章成功才原子寫入 `active`。
+5. **統一錯誤格式**：由 `licenseApiErrorHandler` 輸出 `{ success: false, message, statusCode, code }`。
+
+---
+
+## 5. 內部管理與 CRM 入口
+
+| 入口 | 路徑前綴 | 認證方式 |
+|---|---|---|
+| YenShow 管理後台 | `/api/users/licenses*` | 後台帳號登入（staff／admin） |
+| CRM 系統串接 | `/api/crm/licenses*` | Bearer Token ＋ IP 白名單 ＋ `X-Crm-Actor-*` ＋ `Idempotency-Key` |
+
+PDF 證書（`server/utils/baSystemLicensePdf.js`）與 Email 通知（`server/services/emailService.js`）皆依最新 DI／DO 雙點數池格式輸出。

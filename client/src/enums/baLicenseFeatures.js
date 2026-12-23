@@ -19,6 +19,7 @@ export const BA_FEATURES = Object.freeze([
   { value: 'power', label: '電力系統', unit: 'pool' },
   { value: 'energy', label: '能源管理系統', unit: 'pool' },
   { value: 'fire', label: '消防系統', unit: 'pool' },
+  { value: 'fire_warning', label: '火災預警', unit: 'devices' },
   { value: 'emergency_rescue', label: '緊急求救', unit: 'pool' },
   { value: 'smoke_alarm', label: '煙霧警報', unit: 'pool' },
   { value: 'environment', label: '環境品質', unit: 'pool' },
@@ -72,10 +73,51 @@ export const POINTS_POOL_FIELDS = Object.freeze([
 
 export const getFeatureLabel = (featureKey) => FEATURE_BY_VALUE[featureKey]?.label || featureKey
 
+/** YSOP 不提供時段簽到 */
+const CENTRAL_KEYS = Object.freeze(
+  BA_FEATURES.map((f) => f.value).filter((key) => key !== 'roll_call'),
+)
+
 export const getAllowedFeatureKeysByProfile = (deploymentProfile) => {
   if (deploymentProfile === 'construction') return [...CONSTRUCTION_KEYS]
-  return BA_FEATURES.map((f) => f.value)
+  return [...CENTRAL_KEYS]
 }
+
+/** 各方案新增主 LK 的基本數量（對齊後端 PROFILE_BASE_QUOTAS） */
+const PROFILE_BASE_QUOTAS = Object.freeze({
+  central: {
+    people_counting: { maxDevices: 2 },
+    vehicle_access: { maxDevices: 2 },
+    surveillance: { maxDevices: 2 },
+    elevator: { maxDevices: 2 },
+    intercom: { maxDevices: 1 },
+    fire_warning: { maxDevices: 1 },
+    multimedia: { maxDevices: 1 },
+    [DI_POINTS_KEY]: { maxPoints: 16 },
+    [DO_POINTS_KEY]: { maxPoints: 2 },
+  },
+  construction: {
+    people_counting: { maxDevices: 2 },
+    roll_call: { maxDevices: 2 },
+    vehicle_access: { maxDevices: 2 },
+    surveillance: { maxDevices: 2 },
+    [DI_POINTS_KEY]: { maxPoints: 2 },
+    [DO_POINTS_KEY]: { maxPoints: 0 },
+  },
+})
+
+const getProfileBaseQuotas = (deploymentProfile) =>
+  PROFILE_BASE_QUOTAS[deploymentProfile] || PROFILE_BASE_QUOTAS.central
+
+/** 新增主 LK 的預填值（回傳可直接修改的副本） */
+export const getProfileDefaults = (deploymentProfile) => {
+  const quotas = structuredClone(getProfileBaseQuotas(deploymentProfile))
+  return { features: Object.keys(quotas).filter((key) => !isPointsPoolKey(key)), quotas }
+}
+
+/** 勾選設備模組時的預設台數：方案基本數量，未定義則 1 台 */
+export const getDefaultMaxDevices = (deploymentProfile, featureKey) =>
+  getProfileBaseQuotas(deploymentProfile)[featureKey]?.maxDevices ?? 1
 
 export const getQuotaFieldLabel = (featureKey) =>
   getFeatureUnit(featureKey) === 'pool' ? 'DI／DO 點數池' : '台數'

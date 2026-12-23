@@ -322,7 +322,12 @@ const orderedExistingFeatures = computed(() => orderFeatureKeys(props.existingFe
 
 watch(
   () => extendFeatures.value,
-  (features) => syncQuotaDraftWithFeatures(extendQuotas.value, features),
+  (features) =>
+    syncQuotaDraftWithFeatures(
+      extendQuotas.value,
+      features,
+      props.target?.deploymentProfile || 'central',
+    ),
 )
 
 const handleLicenseAttachmentChange = (event) => {
