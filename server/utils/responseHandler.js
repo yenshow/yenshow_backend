@@ -6,40 +6,41 @@ import mongoose from "mongoose";
  * 用於統一處理 API 錯誤
  */
 export class ApiError extends Error {
-	constructor(statusCode, message) {
+	constructor(statusCode, message, details) {
 		super(message);
 		this.statusCode = statusCode;
 		this.status = `${statusCode}`.startsWith("4") ? "fail" : "error";
 		this.isOperational = true;
+		if (details) this.details = details;
 		Error.captureStackTrace(this, this.constructor);
 	}
 
-	static badRequest(message) {
-		return new ApiError(StatusCodes.BAD_REQUEST, message);
+	static badRequest(message, details) {
+		return new ApiError(StatusCodes.BAD_REQUEST, message, details);
 	}
 
-	static unauthorized(message = "未經授權的訪問") {
-		return new ApiError(StatusCodes.UNAUTHORIZED, message);
+	static unauthorized(message = "未經授權的訪問", details) {
+		return new ApiError(StatusCodes.UNAUTHORIZED, message, details);
 	}
 
-	static forbidden(message = "禁止訪問") {
-		return new ApiError(StatusCodes.FORBIDDEN, message);
+	static forbidden(message = "禁止訪問", details) {
+		return new ApiError(StatusCodes.FORBIDDEN, message, details);
 	}
 
-	static notFound(message = "找不到資源") {
-		return new ApiError(StatusCodes.NOT_FOUND, message);
+	static notFound(message = "找不到資源", details) {
+		return new ApiError(StatusCodes.NOT_FOUND, message, details);
 	}
 
-	static conflict(message) {
-		return new ApiError(StatusCodes.CONFLICT, message);
+	static conflict(message, details) {
+		return new ApiError(StatusCodes.CONFLICT, message, details);
 	}
 
-	static tooManyRequests(message = "請求過於頻繁，請稍後再試") {
-		return new ApiError(StatusCodes.TOO_MANY_REQUESTS, message);
+	static tooManyRequests(message = "請求過於頻繁，請稍後再試", details) {
+		return new ApiError(StatusCodes.TOO_MANY_REQUESTS, message, details);
 	}
 
-	static internal(message = "內部伺服器錯誤") {
-		return new ApiError(StatusCodes.INTERNAL_SERVER_ERROR, message);
+	static internal(message = "內部伺服器錯誤", details) {
+		return new ApiError(StatusCodes.INTERNAL_SERVER_ERROR, message, details);
 	}
 }
 

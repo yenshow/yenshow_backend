@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { CENTRAL_FEATURES, isPointsPoolMember } from "../constants/baLicenseFeatures.js";
 import LicenseController from "../controllers/common/licenseController.js";
 import License from "../models/License.js";
+import { licenseApiErrorHandler } from "../routes/license.js";
 import { buildMigratedDiDoQuotas } from "../scripts/mongoDB/licenseQuotaMigration.js";
 import {
 	assertLicenseReadyForIssue,
@@ -61,7 +62,23 @@ test("拒絕舊鍵 points_pool 與非法型別（字串、負數、小數、NaN�
 	assert.throws(() => prepare(["elevator"], { elevator: { maxPoints: 10 } }), { statusCode: 400 });
 });
 
-test("副 LK 可純加 DO 點數（features: []），審核前檢查與線上／離線啟用皆回傳 di_points／do_points", async (t) => {
+/** 呼叫授權 API；失敗時經 licenseApiErrorHandler 轉成 BA 解析的回應格式 */
+const callLicenseApi = async (handler, body) => {
+	let response = null;
+	const res = {
+		status: (statusCode) => ({ json: (json) => (response = { statusCode, json }) })
+	};
+	await handler({ body }, res, (err) => licenseApiErrorHandler(err, { body }, res));
+	return response;
+};
+
+const mockLicenses = (t, licenses) => {
+	const byKey = new Map(licenses.map((license) => [license.licenseKey, license]));
+	t.mock.method(License, "findOne", async ({ licenseKey }) => byKey.get(licenseKey));
+	t.mock.method(console, "error", () => {});
+};
+
+test("副 LK 可純加 DO 點數（features: []），線上主 LK／離線副 LK 皆回傳 di_points／do_points", async (t) => {
 	const main = {
 		...prepare(["surveillance", "elevator"], {
 			surveillance: { maxDevices: 20 },
@@ -71,7 +88,6 @@ test("副 LK 可純加 DO 點數（features: []），審核前檢查與線上／
 		}),
 		licenseKey: "MAIN-XXXX",
 		serialNumber: "SN-0001",
-		deploymentProfile: "central",
 		status: "available",
 		async save() {}
 	};
@@ -79,7 +95,6 @@ test("副 LK 可純加 DO 點數（features: []），審核前檢查與線上／
 		...prepare([], { do_points: { maxPoints: 50 } }, "central", { isExtension: true }),
 		licenseKey: "EXT-0001",
 		parentLicenseKey: main.licenseKey,
-		deploymentProfile: "central",
 		status: "available",
 		async save() {}
 	};
@@ -87,45 +102,84 @@ test("副 LK 可純加 DO 點數（features: []），審核前檢查與線上／
 	assert.deepEqual(extension.features, []);
 	assert.deepEqual(extension.quotas, { do_points: { maxPoints: 50 } });
 	assertLicenseReadyForIssue(extension);
+	mockLicenses(t, [main, extension]);
 
-	const licenses = new Map([
-		[main.licenseKey, main],
-		[extension.licenseKey, extension]
-	]);
-	t.mock.method(License, "findOne", async ({ licenseKey }) => licenses.get(licenseKey));
+	const mainRes = await callLicenseApi(LicenseController.activate, { licenseKey: "MAIN-XXXX", deviceFingerprint: "fp-1" });
+	assert.equal(mainRes.json.success, true);
+	assert.deepEqual(mainRes.json.result.quotas, main.quotas);
 
-	// 線上啟用主 LK
-	let mainResBody = null;
-	await LicenseController.activate(
-		{ body: { licenseKey: main.licenseKey, deviceFingerprint: "fp-1" } },
-		{ status: () => ({ json: (body) => (mainResBody = body) }) },
-		(err) => {
-			if (err) throw err;
-		}
-	);
-	assert.equal(mainResBody.success, true);
-	assert.deepEqual(mainResBody.result.quotas, {
-		surveillance: { maxDevices: 20 },
-		elevator: { maxDevices: 2 },
-		di_points: { maxPoints: 400 },
-		do_points: { maxPoints: 120 }
-	});
-
-	// 離線啟用副 LK（純加 DO 點）並驗簽
 	process.env.LICENSE_SIGN_SECRET = "test-sign-secret";
-	let offlineResBody = null;
-	await LicenseController.offlineActivate(
-		{ body: { licenseKey: extension.licenseKey, deviceFingerprint: "fp-1" } },
-		{ status: () => ({ json: (body) => (offlineResBody = body) }) },
-		(err) => {
-			if (err) throw err;
-		}
-	);
-	assert.equal(offlineResBody.success, true);
-	assert.equal(offlineResBody.result.isExtension, true);
-	assert.deepEqual(offlineResBody.result.features, []);
-	assert.deepEqual(offlineResBody.result.quotas, { do_points: { maxPoints: 50 } });
-	assert.equal(verifyLicensePayloadSignature(offlineResBody.result), true);
+	const offlineBody = { licenseKey: "EXT-0001", deviceFingerprint: "fp-1" };
+	const offline = (await callLicenseApi(LicenseController.offlineActivate, offlineBody)).json.result;
+	assert.equal(offline.isExtension, true);
+	assert.equal(offline.parentLicenseKey, "MAIN-XXXX");
+	assert.equal(offline.deviceFingerprint, "fp-1");
+	assert.deepEqual(offline.features, []);
+	assert.deepEqual(offline.quotas, { do_points: { maxPoints: 50 } });
+	assert.equal(verifyLicensePayloadSignature(offline), true);
+
+	const offlineResend = (await callLicenseApi(LicenseController.offlineActivate, offlineBody)).json.result;
+	assert.equal(verifyLicensePayloadSignature(offlineResend), true);
+	assert.deepEqual(offlineResend.quotas, offline.quotas);
+});
+
+test("線上副 LK 帶 parentLicenseKey；同指紋重送回完整成功；異常情境帶 code", async (t) => {
+	const main = {
+		...prepare(["surveillance"], { surveillance: { maxDevices: 4 }, di_points: { maxPoints: 400 } }),
+		licenseKey: "MAIN-0001",
+		serialNumber: "SN-0001",
+		status: "available",
+		async save() {}
+	};
+	const extension = {
+		...prepare([], { do_points: { maxPoints: 50 } }, "central", { isExtension: true }),
+		licenseKey: "EXT-0001",
+		parentLicenseKey: main.licenseKey,
+		status: "available",
+		async save() {}
+	};
+	const pending = { ...extension, licenseKey: "EXT-PENDING", status: "pending" };
+	mockLicenses(t, [main, extension, pending]);
+
+	const mainRes = await callLicenseApi(LicenseController.activate, { licenseKey: "MAIN-0001", deviceFingerprint: "fp-1" });
+	assert.equal(mainRes.json.result.isExtension, false);
+	assert.equal(mainRes.json.result.serialNumber, "SN-0001");
+	assert.equal("parentLicenseKey" in mainRes.json.result, false);
+
+	const extBody = { licenseKey: "EXT-0001", deviceFingerprint: "fp-1" };
+	const first = await callLicenseApi(LicenseController.activate, extBody);
+	assert.equal(first.statusCode, 200);
+	assert.equal(first.json.result.parentLicenseKey, "MAIN-0001");
+	assert.equal(first.json.result.isExtension, true);
+	assert.equal("serialNumber" in first.json.result, false);
+	assert.equal(extension.status, "active");
+
+	const resend = await callLicenseApi(LicenseController.activate, extBody);
+	assert.equal(resend.statusCode, 200);
+	assert.deepEqual(resend.json.result, first.json.result);
+
+	const otherDevice = await callLicenseApi(LicenseController.activate, { ...extBody, deviceFingerprint: "fp-2" });
+	assert.equal(otherDevice.statusCode, 403);
+	assert.equal(otherDevice.json.success, false);
+	assert.equal(otherDevice.json.statusCode, 403);
+	assert.equal(otherDevice.json.code, "LICENSE_ALREADY_USED");
+
+	const notIssued = await callLicenseApi(LicenseController.activate, { licenseKey: "EXT-PENDING", deviceFingerprint: "fp-1" });
+	assert.equal(notIssued.json.code, "LICENSE_INACTIVE");
+
+	main.status = "available";
+	extension.status = "available";
+	const parentInactive = await callLicenseApi(LicenseController.activate, extBody);
+	assert.equal(parentInactive.json.code, "PARENT_NOT_ACTIVE");
+	assert.equal(extension.status, "available");
+
+	const notFound = await callLicenseApi(LicenseController.activate, { licenseKey: "NOPE", deviceFingerprint: "fp-1" });
+	assert.deepEqual(notFound.json, {
+		code: "LICENSE_NOT_FOUND",
+		success: false,
+		message: "找不到對應的授權，請確認 License Key 是否正確",
+		statusCode: 404
+	});
 });
 
 test("遷移工具 buildMigratedDiDoQuotas 正確移除 points_pool 並寫入 DI／DO", () => {
