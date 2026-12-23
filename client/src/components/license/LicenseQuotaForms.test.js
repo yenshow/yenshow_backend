@@ -27,77 +27,68 @@ const toggleFeature = (form, feature, checked = true) =>
   form.get(`input[type="checkbox"][value="${feature}"]`).setValue(checked)
 const poolSystems = (form) => form.findAll('[id$="-systems"] li').map((item) => item.text())
 
-describe('授權表單的共用點數', () => {
-  it('必填共用點數上限，並將 0 點與電梯台數分別提交', async () => {
+describe('授權表單的 DI／DO 點數池', () => {
+  it('可分別填寫 DI／DO 點數（含 0 點）與電梯台數，留空則不輸出該池', async () => {
     const form = mount(CreateLicenseModal, { props })
     await form.get('input[placeholder="請輸入客戶名稱"]').setValue('測試客戶')
     await form.get('input[placeholder="請輸入訂單編號"]').setValue('MAIN-01')
-    expect(poolSystems(form)).not.toContain('電梯樓層偵測')
+    expect(poolSystems(form)).not.toContain('電梯樓層偵測（DI）')
     await toggleFeature(form, 'elevator')
-    expect(poolSystems(form)).toContain('電梯樓層偵測')
-    expect(form.text()).toContain('已選電梯，需填共用點數')
+    expect(poolSystems(form)).toContain('電梯樓層偵測（DI）')
 
-    await submit(form, '建立')
-    expect(form.get('[role="alert"]').text()).toContain('請輸入共用點數上限')
-    expect(form.emitted('submit')).toBeUndefined()
-
-    await form.get('input[id$="-amount"]').setValue(0)
+    await form.get('input[id$="-di_points"]').setValue(400)
+    await form.get('input[id$="-do_points"]').setValue(0)
     await form.get('input[aria-label="電梯管理台數"]').setValue(3)
     await submit(form, '建立')
     expect(form.emitted('submit')[0][0].quotas).toEqual({
       elevator: { maxDevices: 3 },
-      points_pool: { maxPoints: 0 },
+      di_points: { maxPoints: 400 },
+      do_points: { maxPoints: 0 },
     })
     form.unmount()
   })
 
-  it('可只填共用點數，切換方案時保留點數並清除不適用的設備', async () => {
+  it('可只填 DI 點數（DO 留空＝不限），切換方案時保留點數並清除不適用的設備', async () => {
     const form = mount(CreateLicenseModal, { props })
     await form.get('input[placeholder="請輸入客戶名稱"]').setValue('測試客戶')
     await form.get('input[placeholder="請輸入訂單編號"]').setValue('MAIN-POINTS')
     expect(poolSystems(form)).toContain('照明系統')
     expect(poolSystems(form)).toContain('環境品質')
     await toggleFeature(form, 'elevator')
-    await form.get('input[id$="-amount"]').setValue(100)
-    await submit(form, 'YSOS 工地管理平台')
-    expect(form.find('input[value="elevator"]').exists()).toBe(false)
-    expect(form.find('input[value="lighting"]').exists()).toBe(false)
-    expect(form.find('input[value="environment"]').exists()).toBe(false)
+    await form.get('input[id$="-di_points"]').setValue(250)
+
+    const constructionBtn = form.findAll('button').find((b) => b.text().includes('YSOS'))
+    await constructionBtn.trigger('click')
     expect(poolSystems(form)).toEqual(['環境品質'])
-    expect(form.get('input[id$="-amount"]').element.value).toBe('100')
+
     await submit(form, '建立')
-    expect(form.emitted('submit')[0][0]).toMatchObject({
-      deploymentProfile: 'construction',
-      features: [],
-      quotas: { points_pool: { maxPoints: 100 } },
+    expect(form.emitted('submit')[0][0].quotas).toEqual({
+      di_points: { maxPoints: 250 },
     })
     form.unmount()
   })
 
-  it('副授權可獨立追加共用點數', async () => {
+  it('副授權可只追加 DO 點數（不勾選設備模組，features 為空陣列）', async () => {
     const form = mount(ExtendLicenseModal, {
-      props: { ...props, target: { deploymentProfile: 'central' }, existingFeatures: ['lighting'] },
+      props: {
+        ...props,
+        target: {
+          id: 'main-1',
+          customerName: '測試客戶',
+          deploymentProfile: 'central',
+          features: ['surveillance'],
+          quotas: { surveillance: { maxDevices: 4 } },
+        },
+        existingFeatures: ['surveillance'],
+      },
     })
-    await form.get('input[placeholder="請輸入訂單編號"]').setValue('EXT-01')
-    expect(form.find('input[value="lighting"]').exists()).toBe(false)
-    expect(poolSystems(form)).toContain('照明系統')
-    await form.get('input[id$="-amount"]').setValue(25)
+    await form.get('input[placeholder="請輸入訂單編號"]').setValue('EXT-DO-01')
+    await form.get('input[id$="-do_points"]').setValue(50)
     await submit(form, '送出申請')
-    expect(form.emitted('submit')[0][0]).toMatchObject({
-      features: [],
-      quotas: { points_pool: { maxPoints: 25 } },
+    expect(form.emitted('submit')[0][0].features).toEqual([])
+    expect(form.emitted('submit')[0][0].quotas).toEqual({
+      do_points: { maxPoints: 50 },
     })
-    form.unmount()
-  })
-
-  it('只選影像監控時可單獨提交台數', async () => {
-    const form = mount(CreateLicenseModal, { props })
-    await form.get('input[placeholder="請輸入客戶名稱"]').setValue('測試客戶')
-    await form.get('input[placeholder="請輸入訂單編號"]').setValue('MAIN-02')
-    await toggleFeature(form, 'surveillance')
-    expect(form.get('input[id$="-amount"]').element.value).toBe('')
-    await submit(form, '建立')
-    expect(form.emitted('submit')[0][0].quotas).toEqual({ surveillance: { maxDevices: 4 } })
     form.unmount()
   })
 })

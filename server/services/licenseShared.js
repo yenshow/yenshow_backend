@@ -5,13 +5,16 @@ import fileUpload from "../utils/fileUpload.js";
 import {
 	CENTRAL_FEATURES,
 	CONSTRUCTION_FEATURES,
+	DI_POINTS_KEY,
+	DO_POINTS_KEY,
 	FEATURE_LABELS,
 	FEATURE_META,
-	POINTS_POOL_KEY,
+	LEGACY_POINTS_POOL_KEY,
 	formatQuotaDisplay,
 	getFeatureLabel,
 	getFeatureUnit,
-	hasPointsPoolConsumer,
+	hasPointsPoolQuota,
+	isPointsPoolKey,
 	isPointsPoolMember
 } from "../constants/baLicenseFeatures.js";
 
@@ -20,7 +23,6 @@ export {
 	CONSTRUCTION_FEATURES,
 	FEATURE_LABELS,
 	FEATURE_META,
-	POINTS_POOL_KEY,
 	formatQuotaDisplay,
 	getFeatureLabel,
 	getFeatureUnit
@@ -98,6 +100,8 @@ const parseNonNegIntOrNull = (value, fieldPath) => {
 	return value;
 };
 
+const LEGACY_POOL_MESSAGE = `${LEGACY_POINTS_POOL_KEY} 已停用，請改用 ${DI_POINTS_KEY}.maxPoints 與 ${DO_POINTS_KEY}.maxPoints`;
+
 const assertQuotaInput = (quotas, features) => {
 	if (quotas === undefined || quotas === null) return;
 	if (!isPlainObject(quotas)) {
@@ -108,14 +112,12 @@ const assertQuotaInput = (quotas, features) => {
 
 	for (const [key, quotaValue] of Object.entries(quotas)) {
 		const field = `quotas.${key}`;
+		if (key === LEGACY_POINTS_POOL_KEY) throw ApiError.badRequest(LEGACY_POOL_MESSAGE);
 		if (quotaValue !== null && !isPlainObject(quotaValue)) {
 			throw ApiError.badRequest(`${field} 必須為 object 或 null`);
 		}
 
-		if (key === POINTS_POOL_KEY) {
-			if (!hasPointsPoolConsumer(features)) {
-				throw ApiError.badRequest(`${POINTS_POOL_KEY} 需至少選擇一個點數模組或電梯管理`);
-			}
+		if (isPointsPoolKey(key)) {
 			if (Object.keys(quotaValue || {}).some((name) => name !== "maxPoints")) {
 				throw ApiError.badRequest(`${field} 僅可使用 maxPoints`);
 			}
@@ -127,17 +129,17 @@ const assertQuotaInput = (quotas, features) => {
 			throw ApiError.badRequest(`quotas 的 key 必須同時出現在 features[]：${key}`);
 		}
 		if (Object.keys(quotaValue || {}).some((name) => name !== "maxDevices")) {
-			throw ApiError.badRequest(`${field} 僅可使用 maxDevices（點數請改用 ${POINTS_POOL_KEY}.maxPoints）`);
+			throw ApiError.badRequest(`${field} 僅可使用 maxDevices（點數請改用 ${DI_POINTS_KEY}.maxPoints／${DO_POINTS_KEY}.maxPoints）`);
 		}
 		if (isPointsPoolMember(key) && !isBlank(quotaValue?.maxDevices)) {
-			throw ApiError.badRequest(`${field} 的點數請改用 ${POINTS_POOL_KEY}.maxPoints`);
+			throw ApiError.badRequest(`${field} 的點數請改用 ${DI_POINTS_KEY}.maxPoints／${DO_POINTS_KEY}.maxPoints`);
 		}
 		parseNonNegIntOrNull(quotaValue?.maxDevices, `${field}.maxDevices`);
 	}
 };
 
 /**
- * 驗證並整理 quotas：點數模組不保留個別配額，points_pool 缺 maxPoints＝不限＝不輸出
+ * 驗證並整理 quotas：點數模組不保留個別配額，di_points／do_points 缺 maxPoints＝不限＝不輸出
  * @returns {object|null}
  */
 export const validateQuotas = (quotas, features) => {
@@ -146,7 +148,7 @@ export const validateQuotas = (quotas, features) => {
 
 	const normalized = {};
 	for (const [key, quotaValue] of Object.entries(quotas)) {
-		if (key === POINTS_POOL_KEY) {
+		if (isPointsPoolKey(key)) {
 			if (!isBlank(quotaValue?.maxPoints)) normalized[key] = { maxPoints: quotaValue.maxPoints };
 			continue;
 		}
@@ -159,14 +161,25 @@ export const validateQuotas = (quotas, features) => {
 
 /**
  * 建立／追加寫入前驗證 features／quotas。
- * 含 points_pool 時，依部署方案開放方案內的所有點數模組；含點數模組或電梯則必須簽 points_pool.maxPoints（0 或正整數）。
+ * - 主 LK 含 di_points／do_points 時，依部署方案開放方案內的所有點數模組。
+ * - 副 LK 純加點時允許 features: []，僅輸出 di_points／do_points 配額。
+ * - di_points／do_points 各自可留空（不輸出＝不限），有填時須為 0 或正整數。
  */
-export const prepareFeaturesAndQuotasForPersist = (features, quotas, deploymentProfile, emptyMessage) => {
+export const prepareFeaturesAndQuotasForPersist = (
+	features,
+	quotas,
+	deploymentProfile,
+	emptyMessage,
+	{ isExtension = false } = {}
+) => {
 	if (quotas !== undefined && quotas !== null && !isPlainObject(quotas)) {
 		throw ApiError.badRequest("quotas 必須為 object");
 	}
+	if (isPlainObject(quotas) && Object.hasOwn(quotas, LEGACY_POINTS_POOL_KEY)) {
+		throw ApiError.badRequest(LEGACY_POOL_MESSAGE);
+	}
 
-	const hasPoolInput = isPlainObject(quotas) && Object.hasOwn(quotas, POINTS_POOL_KEY);
+	const hasPoolInput = hasPointsPoolQuota(quotas);
 	const selectedFeatures = assertFeaturesForProfile(
 		hasPoolInput && features === undefined ? [] : features,
 		deploymentProfile,
@@ -174,12 +187,9 @@ export const prepareFeaturesAndQuotasForPersist = (features, quotas, deploymentP
 		{ allowEmpty: hasPoolInput }
 	);
 
-	if ((hasPoolInput || hasPointsPoolConsumer(selectedFeatures)) && isBlank(quotas?.[POINTS_POOL_KEY]?.maxPoints)) {
-		throw ApiError.badRequest(`請設定共用點數配額 quotas.${POINTS_POOL_KEY}.maxPoints（0 或正整數）`);
-	}
-
 	const poolFeatures = getAllowedFeaturesByProfile(deploymentProfile).filter(isPointsPoolMember);
-	const grantedFeatures = hasPoolInput ? [...new Set([...selectedFeatures, ...poolFeatures])] : selectedFeatures;
+	const grantedFeatures =
+		!isExtension && hasPoolInput ? [...new Set([...selectedFeatures, ...poolFeatures])] : selectedFeatures;
 	return { features: grantedFeatures, quotas: validateQuotas(quotas, grantedFeatures) };
 };
 
@@ -367,7 +377,14 @@ export const applyLicenseKeysForAvailable = async (license, mode) => {
 
 /** 審核通過前再驗證一次 features／quotas（須為正式格式） */
 export const assertLicenseReadyForIssue = (license) => {
-	const features = assertFeaturesForProfile(license.features, normalizeDeploymentProfile(license.deploymentProfile), "必須指定至少一個授權模組");
+	const isExtension = Boolean(license.parentLicenseKey || license.parentLicenseId);
+	const allowEmpty = isExtension && hasPointsPoolQuota(license.quotas);
+	const features = assertFeaturesForProfile(
+		license.features,
+		normalizeDeploymentProfile(license.deploymentProfile),
+		"必須指定至少一個授權模組",
+		{ allowEmpty }
+	);
 	license.features = features;
 	license.quotas = validateQuotas(license.quotas, features);
 };

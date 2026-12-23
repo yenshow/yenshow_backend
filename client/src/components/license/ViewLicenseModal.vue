@@ -179,13 +179,14 @@
               </div>
             </div>
             <div
-              v-if="showPointsPool"
-              class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border md:col-span-2"
+              v-for="pool in visiblePointsPools"
+              :key="pool.key"
+              class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border"
               :class="readonlyBoxClass"
             >
               <div class="theme-text text-sm">
-                {{ pointsPoolLabel }}
-                <span class="opacity-70">（已授權點數功能共用）</span>
+                {{ pool.label }}池{{ isExtensionLicense ? '（追加）' : '' }}
+                <span class="block text-xs opacity-70">{{ pool.hint }}</span>
               </div>
               <div
                 class="min-w-[7rem] px-3 py-1.5 rounded-lg border text-center font-mono text-sm"
@@ -196,11 +197,11 @@
                   )
                 "
               >
-                {{ formatPointsPoolDisplay(displayQuotas[POINTS_POOL_KEY]) }}
+                {{ formatPointsPoolDisplay(displayQuotas[pool.key]) }}
               </div>
             </div>
             <div
-              v-if="orderedDisplayFeatures.length === 0"
+              v-if="orderedDisplayFeatures.length === 0 && visiblePointsPools.length === 0"
               class="theme-text text-sm opacity-50 col-span-full"
             >
               —
@@ -280,11 +281,11 @@
 <script setup>
 import { computed } from 'vue'
 import {
-  POINTS_POOL_KEY,
+  POINTS_POOL_FIELDS,
   formatPointsPoolDisplay,
   formatQuotaDisplay,
   getQuotaFieldLabel,
-  hasPointsPoolConsumer,
+  hasPointsPoolScope,
   isPointsPoolMember,
 } from '@/enums/baLicenseFeatures'
 import { getLicenseAttachmentUrlMeta } from '@/utils/licenseAttachment.js'
@@ -339,15 +340,16 @@ const displayQuotas = computed(() => {
   return row.quotas || {}
 })
 
-const showPointsPool = computed(() => hasPointsPoolConsumer(displayFeatures.value))
+const visiblePointsPools = computed(() =>
+  hasPointsPoolScope(displayFeatures.value, displayQuotas.value) ? POINTS_POOL_FIELDS : [],
+)
 const quotaDisplayFeatures = computed(() =>
   orderedDisplayFeatures.value.filter((feature) => !isPointsPoolMember(feature)),
 )
 
-const pointsPoolLabel = computed(() => {
-  const isExtension = Boolean(src.value?.parentLicenseKey || src.value?.parentLicenseId)
-  return isExtension ? '共用點數池（追加點數）' : '共用點數池'
-})
+const isExtensionLicense = computed(() =>
+  Boolean(src.value?.parentLicenseKey || src.value?.parentLicenseId),
+)
 
 const handleClose = () => emit('close')
 </script>

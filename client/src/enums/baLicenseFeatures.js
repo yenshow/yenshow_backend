@@ -1,10 +1,12 @@
-/** quotas 保留鍵：所有「點」共用一個點數池（不是 feature key） */
-export const POINTS_POOL_KEY = 'points_pool'
+/** quotas 保留鍵：DI／DO 點數池（不是 feature key） */
+export const DI_POINTS_KEY = 'di_points'
+export const DO_POINTS_KEY = 'do_points'
+export const POINTS_POOL_KEYS = Object.freeze([DI_POINTS_KEY, DO_POINTS_KEY])
 
 /**
  * 前端授權模組目錄（對齊後端 constants/baLicenseFeatures.js）
- * unit：devices=台數（maxDevices）；pool=點數計入共用點數池（points_pool.maxPoints）
- * elevator：台數用 maxDevices，樓層偵測 DI 點走共用點數池
+ * unit：devices=台數（maxDevices）；pool=點數計入 DI／DO 點數池（di_points／do_points.maxPoints）
+ * elevator：台數用 maxDevices，樓層偵測 DI 點走 DI 點數池
  */
 export const BA_FEATURES = Object.freeze([
   { value: 'people_counting', label: '門禁管理', unit: 'devices' },
@@ -41,12 +43,32 @@ export const getFeatureUnit = (featureKey) => FEATURE_BY_VALUE[featureKey]?.unit
 
 export const isPointsPoolMember = (featureKey) => getFeatureUnit(featureKey) === 'pool'
 
+export const isPointsPoolKey = (key) => POINTS_POOL_KEYS.includes(key)
+
 export const usesPointsPool = (featureKey) =>
   featureKey === 'elevator' || isPointsPoolMember(featureKey)
 
-/** features 內是否有任何點數會計入共用池的模組（含 elevator 的 DI 點） */
+/** features 內是否有任何點數會計入點數池的模組（含 elevator 的 DI 點） */
 export const hasPointsPoolConsumer = (features) =>
   Array.isArray(features) && features.some(usesPointsPool)
+
+const isBlankPoints = (value) => value === undefined || value === null || value === ''
+
+/** quotas 內是否有設定 di_points 或 do_points 的 maxPoints */
+export const hasPointsPoolQuota = (quotas) =>
+  Boolean(quotas) &&
+  typeof quotas === 'object' &&
+  POINTS_POOL_KEYS.some((key) => !isBlankPoints(quotas[key]?.maxPoints))
+
+/** 是否需要列出 DI／DO 點數池 */
+export const hasPointsPoolScope = (features, quotas) =>
+  hasPointsPoolConsumer(features) || hasPointsPoolQuota(quotas)
+
+/** DI／DO 點數池欄位說明（表單、檢視共用） */
+export const POINTS_POOL_FIELDS = Object.freeze([
+  { key: DI_POINTS_KEY, label: 'DI 點數', hint: '數位輸入 DI、唯讀 AI、環境／能源參數、電梯樓層偵測' },
+  { key: DO_POINTS_KEY, label: 'DO 點數', hint: '數位輸出 DO、可寫類比輸出 AO（空調設定溫度、風速）' },
+])
 
 export const getFeatureLabel = (featureKey) => FEATURE_BY_VALUE[featureKey]?.label || featureKey
 
@@ -56,18 +78,15 @@ export const getAllowedFeatureKeysByProfile = (deploymentProfile) => {
 }
 
 export const getQuotaFieldLabel = (featureKey) =>
-  getFeatureUnit(featureKey) === 'pool' ? '共用點數池' : '台數'
+  getFeatureUnit(featureKey) === 'pool' ? 'DI／DO 點數池' : '台數'
 
-/** 共用點數池顯示 */
-export const formatPointsPoolDisplay = (poolQuota) => {
-  const maxPoints = poolQuota?.maxPoints
-  if (maxPoints === undefined || maxPoints === null || maxPoints === '') return '不限'
-  return `${maxPoints} 點`
-}
+/** DI／DO 點數池顯示 */
+export const formatPointsPoolDisplay = (poolQuota) =>
+  isBlankPoints(poolQuota?.maxPoints) ? '不限' : `${poolQuota.maxPoints} 點`
 
-/** 點數模組顯示「共用點數池」，其餘依 maxDevices 顯示台數 */
+/** 點數模組顯示「DI／DO 點數池」，其餘依 maxDevices 顯示台數 */
 export const formatQuotaDisplay = (featureKey, quota) => {
-  if (isPointsPoolMember(featureKey)) return '共用點數池'
+  if (isPointsPoolMember(featureKey)) return 'DI／DO 點數池'
   const maxDevices = quota?.maxDevices
   if (maxDevices === undefined || maxDevices === null || maxDevices === '') return '不限'
   return `${maxDevices} 台`

@@ -1,6 +1,7 @@
 import {
-  POINTS_POOL_KEY,
-  hasPointsPoolConsumer,
+  POINTS_POOL_FIELDS,
+  hasPointsPoolQuota,
+  isPointsPoolKey,
   isPointsPoolMember,
 } from '@/enums/baLicenseFeatures'
 
@@ -8,7 +9,7 @@ const getDefaultMaxDevicesByFeature = (featureKey) => (featureKey === 'surveilla
 
 export const syncQuotaDraftWithFeatures = (quotaDraft, features) => {
   for (const key of Object.keys(quotaDraft)) {
-    if (key !== POINTS_POOL_KEY && !features.includes(key)) delete quotaDraft[key]
+    if (!isPointsPoolKey(key) && !features.includes(key)) delete quotaDraft[key]
   }
 
   for (const feature of features) {
@@ -22,7 +23,7 @@ const hasQuotaValue = (value) => value != null && value !== ''
 const isQuotaNumber = (value) => Number.isSafeInteger(value) && value >= 0
 
 export const hasLicenseSelection = (featureKeys, quotaDraft) =>
-  featureKeys.length > 0 || hasQuotaValue(quotaDraft[POINTS_POOL_KEY]?.maxPoints)
+  featureKeys.length > 0 || hasPointsPoolQuota(quotaDraft)
 
 export const buildLicenseQuotasPayload = ({
   featureKeys,
@@ -32,13 +33,13 @@ export const buildLicenseQuotasPayload = ({
 }) => {
   const quotasPayload = {}
 
-  const maxPoints = quotaDraft[POINTS_POOL_KEY]?.maxPoints
-  if (hasQuotaValue(maxPoints) || hasPointsPoolConsumer(featureKeys)) {
-    const label = isExtension ? '追加點數' : '共用點數上限'
+  for (const { key, label } of POINTS_POOL_FIELDS) {
+    const maxPoints = quotaDraft[key]?.maxPoints
+    if (!hasQuotaValue(maxPoints)) continue
     if (!isQuotaNumber(maxPoints)) {
-      return { error: `請輸入${label}（0 或正整數）` }
+      return { error: `請輸入${isExtension ? '追加 ' : ''}${label}（0 或正整數）` }
     }
-    quotasPayload[POINTS_POOL_KEY] = { maxPoints }
+    quotasPayload[key] = { maxPoints }
   }
 
   for (const feature of featureKeys) {

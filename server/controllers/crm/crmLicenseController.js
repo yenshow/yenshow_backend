@@ -221,7 +221,8 @@ export const extendLicense = async (req, res) => {
 		features,
 		quotas,
 		parentLicense.deploymentProfile || "central",
-		"必須指定至少一個追加授權模組"
+		"必須指定至少一個追加授權模組",
+		{ isExtension: true }
 	);
 
 	const attachment = req.file;

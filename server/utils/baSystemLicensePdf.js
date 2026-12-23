@@ -4,9 +4,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { transliterate } from "transliteration";
 import {
-	POINTS_POOL_KEY,
+	DI_POINTS_KEY,
+	DO_POINTS_KEY,
 	getFeatureUnit,
-	hasPointsPoolConsumer
+	hasPointsPoolScope
 } from "../constants/baLicenseFeatures.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,13 +46,13 @@ const featureLabelEn = (k) => FEATURE_LABELS_EN[k] || k;
 const fmtQuotaNumber = (n, suffix) =>
 	typeof n === "number" && Number.isFinite(n) ? `${n} ${suffix}` : null;
 
-/** 共用點數池上限（缺 points_pool＝Unlimited） */
-const formatPointsPoolCell = (quotas) =>
-	fmtQuotaNumber(quotas?.[POINTS_POOL_KEY]?.maxPoints, "points") || "Unlimited";
+/** DI／DO 點數池上限（缺 key＝Unlimited） */
+const formatPointsPoolCell = (quotas, poolKey) =>
+	fmtQuotaNumber(quotas?.[poolKey]?.maxPoints, "points") || "Unlimited";
 
 const formatQuotaCell = (featureKey, quotas) => {
-	// 池成員：點數計入共用池
-	if (getFeatureUnit(featureKey) === "pool") return "Shared points pool";
+	// 池成員：點數計入 DI／DO 點數池
+	if (getFeatureUnit(featureKey) === "pool") return "DI / DO points pool";
 	return fmtQuotaNumber(quotas?.[featureKey]?.maxDevices, "devices") || "Unlimited";
 };
 
@@ -98,7 +99,7 @@ const safeCustomerNameForPdf = (name, bodyFont) => {
  * @param {"Basal"|"Expanded"} payload.licenseTypeLabel
  * @param {"central"|"construction"} [payload.deploymentProfile]
  * @param {string[]} payload.features
- * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（設備 maxDevices；points_pool.maxPoints）
+ * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（設備 maxDevices；di_points／do_points.maxPoints）
  * @returns {Promise<Buffer>}
  */
 export const buildBaSystemLicensePdfBuffer = (payload) =>
@@ -322,27 +323,18 @@ export const buildBaSystemLicensePdfBuffer = (payload) =>
 				{ mid: "ONVIF", right: "YES" }
 			]);
 
-			const quotaRows =
-				featList.length === 0
-					? [{ mid: "-", right: "-" }]
-					: [
-							...featList.map((k) => ({
-								mid: featureLabelEn(k),
-								right: formatQuotaCell(k, quotas)
-							})),
-							...(hasPointsPoolConsumer(featList)
-								? [
-										{
-											mid:
-												licenseTypeLabel === "Expanded"
-													? "Shared Points Pool (Additional)"
-													: "Shared Points Pool",
-											right: formatPointsPoolCell(quotas)
-										}
-									]
-								: [])
-						];
-			renderThreeColSection("Features & Quotas (Devices / Shared Points Pool)", quotaRows);
+			const poolSuffix = licenseTypeLabel === "Expanded" ? " (Additional)" : "";
+			const poolQuotaRows = hasPointsPoolScope(featList, quotas)
+				? [
+						{ mid: `DI Points Pool${poolSuffix}`, right: formatPointsPoolCell(quotas, DI_POINTS_KEY) },
+						{ mid: `DO Points Pool${poolSuffix}`, right: formatPointsPoolCell(quotas, DO_POINTS_KEY) }
+					]
+				: [];
+			const quotaRows = [
+				...featList.map((k) => ({ mid: featureLabelEn(k), right: formatQuotaCell(k, quotas) })),
+				...poolQuotaRows
+			];
+			renderThreeColSection("Features & Quotas (Devices / DI & DO Points Pool)", quotaRows);
 
 			const appRows =
 				featList.length === 0

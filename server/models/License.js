@@ -39,7 +39,7 @@ const licenseSchema = new Schema(
 			type: Schema.Types.Mixed,
 			default: null,
 			comment:
-				"設備台數配額（各模組 maxDevices，選填）。含點數模組或電梯時，points_pool.maxPoints 為共用點數上限（副 LK 為追加量；未簽＝不限）。"
+				"設備台數配額（各模組 maxDevices，選填）。點數配額使用 di_points.maxPoints 與 do_points.maxPoints（副 LK 為追加量；未簽＝不限）。"
 		},
 		customerName: {
 			type: String,

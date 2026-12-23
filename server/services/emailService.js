@@ -3,11 +3,12 @@ import { ApiError } from "../utils/responseHandler.js";
 import fs from "fs/promises"; // 需要讀取檔案內容
 import User from "../models/user.js";
 import {
-	POINTS_POOL_KEY,
+	DI_POINTS_KEY,
+	DO_POINTS_KEY,
 	formatPointsPoolDisplay,
 	formatQuotaDisplay,
 	getFeatureLabel,
-	hasPointsPoolConsumer
+	hasPointsPoolScope
 } from "../constants/baLicenseFeatures.js";
 // --- Resend 設定 ---
 const YENSHOW_RESEND_API_KEY = process.env.YENSHOW_RESEND_API_KEY;
@@ -61,13 +62,12 @@ const buildFeatureQuotaRows = (features, quotas, { isExtension = false } = {}) =
 		module: getFeatureLabel(key),
 		quota: formatQuotaDisplay(key, quotaMap[key])
 	}));
-	if (!hasPointsPoolConsumer(list)) return rows;
+	if (!hasPointsPoolScope(list, quotaMap)) return rows;
+	const suffix = isExtension ? "（追加）" : "";
 	return [
 		...rows,
-		{
-			module: isExtension ? "共用點數池（追加）" : "共用點數池",
-			quota: formatPointsPoolDisplay(quotaMap[POINTS_POOL_KEY])
-		}
+		{ module: `DI 點數池${suffix}`, quota: formatPointsPoolDisplay(quotaMap[DI_POINTS_KEY]) },
+		{ module: `DO 點數池${suffix}`, quota: formatPointsPoolDisplay(quotaMap[DO_POINTS_KEY]) }
 	];
 };
 

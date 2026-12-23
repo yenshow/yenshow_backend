@@ -2,36 +2,51 @@
   <div class="space-y-5 theme-text">
     <div
       v-if="poolSystems.length"
-      class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-lg border px-4 py-3"
+      class="space-y-3 rounded-lg border px-4 py-3"
       :class="conditionalClass('border-sky-700/70 bg-sky-950/35', 'border-sky-200 bg-sky-50')"
     >
-      <div class="min-w-0 flex-1 basis-48">
-        <label :for="poolId + '-amount'" class="text-sm font-semibold">
-          {{ poolTitle }}{{ poolRequired ? ' *' : '' }}
-        </label>
+      <div class="min-w-0">
+        <p class="text-sm font-semibold">{{ poolTitle }}</p>
         <p :id="poolId + '-scope'" class="mt-1 text-xs leading-relaxed opacity-75">
           {{
-            poolRequired
-              ? '已選電梯，需填共用點數。'
-              : '填入後開放此方案的所有點數功能。純設備授權可留空。'
+            isExtension
+              ? '可只填 DI 或 DO 點數（空白＝不限，0＝該池不允許任何點）；各授權點數將逐池加總。'
+              : '填入後開放此方案的所有點數功能；空白＝不限，0＝該池不允許任何點。純設備授權可留空。'
           }}
         </p>
       </div>
-      <div class="flex items-center gap-2 text-sm">
-        <input
-          :id="poolId + '-amount'"
-          v-model="maxPoints"
-          type="number"
-          min="0"
-          step="1"
-          inputmode="numeric"
-          :required="poolRequired"
-          :aria-describedby="poolId + '-scope'"
-          class="w-24 rounded-lg border px-3 py-1.5 text-right"
-          :class="inputClass"
-        />
-        <span>點</span>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div
+          v-for="pool in POINTS_POOL_FIELDS"
+          :key="pool.key"
+          class="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+          :class="poolItemClass"
+        >
+          <div class="min-w-0">
+            <label :for="`${poolId}-${pool.key}`" class="block font-medium">
+              {{ isExtension ? `追加 ${pool.label}` : pool.label }}
+            </label>
+            <p class="text-[11px] opacity-70">{{ pool.hint }}</p>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <input
+              :id="`${poolId}-${pool.key}`"
+              v-model="poolModels[pool.key].value"
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              placeholder="不限"
+              :aria-describedby="poolId + '-scope'"
+              class="w-24 rounded-lg border px-3 py-1.5 text-right"
+              :class="inputClass"
+            />
+            <span>點</span>
+          </div>
+        </div>
       </div>
+
       <div
         class="w-full border-t pt-3"
         :class="conditionalClass('border-sky-700/50', 'border-sky-200')"
@@ -103,8 +118,7 @@
 <script setup>
 import { computed, useId } from 'vue'
 import {
-  POINTS_POOL_KEY,
-  hasPointsPoolConsumer,
+  POINTS_POOL_FIELDS,
   isPointsPoolMember,
   usesPointsPool,
 } from '@/enums/baLicenseFeatures'
@@ -125,20 +139,30 @@ const poolSystems = computed(() =>
       ({ value }) =>
         usesPointsPool(value) && (value !== 'elevator' || selectedFeatures.value.includes(value)),
     )
-    .map(({ value, label }) => (value === 'elevator' ? '電梯樓層偵測' : label)),
+    .map(({ value, label }) => (value === 'elevator' ? '電梯樓層偵測（DI）' : label)),
 )
-const poolRequired = computed(() => hasPointsPoolConsumer(selectedFeatures.value))
-const maxPoints = computed({
-  get: () => quotaDraft.value[POINTS_POOL_KEY]?.maxPoints ?? '',
-  set: (maxPoints) => {
-    quotaDraft.value[POINTS_POOL_KEY] = { maxPoints }
-  },
-})
+
+const poolModels = Object.fromEntries(
+  POINTS_POOL_FIELDS.map(({ key }) => [
+    key,
+    computed({
+      get: () => quotaDraft.value[key]?.maxPoints ?? '',
+      set: (maxPoints) => {
+        quotaDraft.value[key] = { maxPoints }
+      },
+    }),
+  ]),
+)
+
 const deviceFeatures = computed(() =>
   props.features.filter(({ value }) => !isPointsPoolMember(value)),
 )
 const poolId = useId()
-const poolTitle = computed(() => (props.isExtension ? '追加共用點數' : '共用點數上限'))
+const poolTitle = computed(() => (props.isExtension ? '追加 DI／DO 點數池' : 'DI／DO 點數池上限'))
+
+const poolItemClass = computed(() =>
+  props.conditionalClass('border-sky-800/60 bg-[#1f2732]/60', 'border-sky-200 bg-white/80'),
+)
 
 const featureClass = (value) =>
   selectedFeatures.value.includes(value)
