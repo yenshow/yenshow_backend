@@ -82,6 +82,7 @@
           v-model:selected-features="extendFeatures"
           :features="availableExtendFeatures"
           :existing-features="existingFeatures"
+          :deployment-profile="target?.deploymentProfile || 'central'"
           :conditional-class="conditionalClass"
           is-extension
           class="md:col-span-2"
@@ -251,7 +252,9 @@ const emit = defineEmits(['close', 'submit'])
 const extendFeatures = ref([])
 const extendNotes = ref('')
 const extendQuotas = ref({})
-const hasSelection = computed(() => hasLicenseSelection(extendFeatures.value, extendQuotas.value))
+const hasSelection = computed(() =>
+  hasLicenseSelection(extendFeatures.value, extendQuotas.value, { isExtension: true }),
+)
 const attemptedQuotaSubmit = ref(false)
 const quotaResult = computed(() =>
   buildLicenseQuotasPayload({
@@ -259,6 +262,7 @@ const quotaResult = computed(() =>
     quotaDraft: extendQuotas.value,
     isExtension: true,
     getFeatureLabel: props.getFeatureLabel,
+    deploymentProfile: props.target?.deploymentProfile || 'central',
   }),
 )
 const extendOrderNumber = ref('')

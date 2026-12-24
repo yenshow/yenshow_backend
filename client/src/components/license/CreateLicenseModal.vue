@@ -113,6 +113,7 @@
           v-model="quotaDraft"
           v-model:selected-features="licenseDraft.features"
           :features="availableFeatures"
+          :deployment-profile="licenseDraft.deploymentProfile"
           :conditional-class="conditionalClass"
         />
 
@@ -293,6 +294,7 @@ const quotaResult = computed(() =>
     featureKeys: licenseDraft.value.features,
     quotaDraft: quotaDraft.value,
     getFeatureLabel: props.getFeatureLabel,
+    deploymentProfile: licenseDraft.value.deploymentProfile,
   }),
 )
 const attachmentInputRef = ref(null)

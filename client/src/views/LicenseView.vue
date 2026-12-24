@@ -3,7 +3,7 @@
     <div class="mb-8">
       <h1 class="text-3xl font-bold mb-4 theme-text">授權管理</h1>
       <p :class="conditionalClass('text-gray-400', 'text-slate-500')">
-        管理 BA 系統授權申請、部署樣貌與授權配額（台數／點數）
+        管理 BA 系統授權申請、部署樣貌與授權配額（硬體台數／席次／點數）
       </p>
     </div>
 

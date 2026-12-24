@@ -6,8 +6,12 @@ import { transliterate } from "transliteration";
 import {
 	DI_POINTS_KEY,
 	DO_POINTS_KEY,
-	getFeatureUnit,
-	hasPointsPoolScope
+	HARDWARE_QUOTA_KEYS,
+	MULTIMEDIA_KEY,
+	getAllowedHardwareKeysByProfile,
+	getHardwareQuotaLabel,
+	hasPointsPoolScope,
+	isSeatFeature
 } from "../constants/baLicenseFeatures.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -42,7 +46,18 @@ const FEATURE_LABELS_EN = {
 	security: "Security System"
 };
 
+const HARDWARE_LABELS_EN = {
+	access_controllers: "Access Controllers",
+	people_counting_cameras: "People Counting Cameras",
+	lpr_cameras: "LPR Cameras",
+	surveillance_cameras: "Surveillance Cameras",
+	fire_detection_cameras: "Fire Detection Cameras",
+	intercom_units: "Intercom Units",
+	elevator_controllers: "Elevator Controllers"
+};
+
 const featureLabelEn = (k) => FEATURE_LABELS_EN[k] || k;
+const hardwareLabelEn = (k) => HARDWARE_LABELS_EN[k] || getHardwareQuotaLabel(k);
 
 const fmtQuotaNumber = (n, suffix) =>
 	typeof n === "number" && Number.isFinite(n) ? `${n} ${suffix}` : null;
@@ -51,10 +66,11 @@ const fmtQuotaNumber = (n, suffix) =>
 const formatPointsPoolCell = (quotas, poolKey) =>
 	fmtQuotaNumber(quotas?.[poolKey]?.maxPoints, "points") || "Unlimited";
 
-const formatQuotaCell = (featureKey, quotas) => {
-	// 池成員：點數計入 DI／DO 點數池
-	if (getFeatureUnit(featureKey) === "pool") return "DI / DO points pool";
-	return fmtQuotaNumber(quotas?.[featureKey]?.maxDevices, "devices") || "Unlimited";
+const formatMaxDevicesCell = (quota, suffix) => fmtQuotaNumber(quota?.maxDevices, suffix) || "Unlimited";
+
+const formatFeatureQuotaCell = (featureKey, quotas) => {
+	if (isSeatFeature(featureKey)) return formatMaxDevicesCell(quotas?.[MULTIMEDIA_KEY], "seats");
+	return "Enabled";
 };
 
 const resolveBodyFontName = (doc) => {
@@ -100,7 +116,7 @@ const safeCustomerNameForPdf = (name, bodyFont) => {
  * @param {"Basal"|"Expanded"} payload.licenseTypeLabel
  * @param {"central"|"construction"} [payload.deploymentProfile]
  * @param {string[]} payload.features
- * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（設備 maxDevices；di_points／do_points.maxPoints）
+ * @param {Record<string, { maxDevices?: number|null, maxPoints?: number|null }>|null|undefined} payload.quotas（硬體／席次 maxDevices；di_points／do_points.maxPoints）
  * @returns {Promise<Buffer>}
  */
 export const buildBaSystemLicensePdfBuffer = (payload) =>
@@ -325,6 +341,14 @@ export const buildBaSystemLicensePdfBuffer = (payload) =>
 			]);
 
 			const poolSuffix = licenseTypeLabel === "Expanded" ? " (Additional)" : "";
+			const hardwareKeysForPdf =
+				licenseTypeLabel === "Expanded"
+					? HARDWARE_QUOTA_KEYS.filter((key) => quotas?.[key])
+					: getAllowedHardwareKeysByProfile(deploymentProfile);
+			const hardwareQuotaRows = hardwareKeysForPdf.map((key) => ({
+				mid: `${hardwareLabelEn(key)}${poolSuffix}`,
+				right: formatMaxDevicesCell(quotas?.[key], "devices")
+			}));
 			const poolQuotaRows = hasPointsPoolScope(featList, quotas)
 				? [
 						{ mid: `DI Points Pool${poolSuffix}`, right: formatPointsPoolCell(quotas, DI_POINTS_KEY) },
@@ -332,10 +356,11 @@ export const buildBaSystemLicensePdfBuffer = (payload) =>
 					]
 				: [];
 			const quotaRows = [
-				...featList.map((k) => ({ mid: featureLabelEn(k), right: formatQuotaCell(k, quotas) })),
+				...featList.map((k) => ({ mid: featureLabelEn(k), right: formatFeatureQuotaCell(k, quotas) })),
+				...hardwareQuotaRows,
 				...poolQuotaRows
 			];
-			renderThreeColSection("Features & Quotas (Devices / DI & DO Points Pool)", quotaRows);
+			renderThreeColSection("Features & Quotas (Hardware / Seats / DI & DO)", quotaRows);
 
 			const appRows =
 				featList.length === 0

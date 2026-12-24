@@ -9,12 +9,20 @@ import {
 	DO_POINTS_KEY,
 	FEATURE_LABELS,
 	FEATURE_META,
+	HARDWARE_QUOTA_KEYS,
+	HARDWARE_QUOTA_LABELS,
 	LEGACY_POINTS_POOL_KEY,
+	MULTIMEDIA_KEY,
+	PROFILE_BASE_FEATURES,
 	PROFILE_BASE_QUOTAS,
 	formatQuotaDisplay,
+	getAllowedHardwareKeysByProfile,
 	getFeatureLabel,
 	getFeatureUnit,
+	hasHardwareQuota,
 	hasPointsPoolQuota,
+	isHardwareQuotaKey,
+	isLegacyFeatureDeviceKey,
 	isPointsPoolKey,
 	isPointsPoolMember
 } from "../constants/baLicenseFeatures.js";
@@ -51,11 +59,11 @@ export const buildLicenseBaPayload = (license) => {
 	};
 };
 
-/** 新增主 LK 的預填值：features＝基本數量中的設備模組，quotas＝基本數量（深拷貝） */
-const buildProfileDefaults = (deploymentProfile) => {
-	const quotas = structuredClone(PROFILE_BASE_QUOTAS[deploymentProfile]);
-	return { features: Object.keys(quotas).filter((key) => !isPointsPoolKey(key)), quotas };
-};
+/** 新增主 LK 的預填值：features＝方案預勾開關，quotas＝硬體台數／席次／點數（深拷貝） */
+const buildProfileDefaults = (deploymentProfile) => ({
+	features: [...PROFILE_BASE_FEATURES[deploymentProfile]],
+	quotas: structuredClone(PROFILE_BASE_QUOTAS[deploymentProfile])
+});
 
 export const getLicenseCatalog = () => ({
 	product: "BA-system",
@@ -64,17 +72,21 @@ export const getLicenseCatalog = () => ({
 			value: "central",
 			label: "YSOP 中央管理平台",
 			features: [...CENTRAL_FEATURES],
+			hardwareKeys: getAllowedHardwareKeysByProfile("central"),
 			defaults: buildProfileDefaults("central")
 		},
 		{
 			value: "construction",
 			label: "YSOS 工地管理平台",
 			features: [...CONSTRUCTION_FEATURES],
+			hardwareKeys: getAllowedHardwareKeysByProfile("construction"),
 			defaults: buildProfileDefaults("construction")
 		}
 	],
 	featureLabels: { ...FEATURE_LABELS },
-	featureUnits: Object.fromEntries(Object.entries(FEATURE_META).map(([k, v]) => [k, v.unit]))
+	featureUnits: Object.fromEntries(Object.entries(FEATURE_META).map(([k, v]) => [k, v.unit])),
+	hardwareKeys: [...HARDWARE_QUOTA_KEYS],
+	hardwareLabels: { ...HARDWARE_QUOTA_LABELS }
 });
 
 export const trimAccount = (value) => (typeof value === "string" ? value.trim() : "");
@@ -110,18 +122,28 @@ const parseNonNegIntOrNull = (value, fieldPath) => {
 };
 
 const LEGACY_POOL_MESSAGE = `${LEGACY_POINTS_POOL_KEY} 已停用，請改用 ${DI_POINTS_KEY}.maxPoints 與 ${DO_POINTS_KEY}.maxPoints`;
+const LEGACY_FEATURE_DEVICE_MESSAGE = "舊 Feature 台數鍵已停用，請改用硬體台數鍵（multimedia 席次除外）";
 
-const assertQuotaInput = (quotas, features) => {
+const assertMaxDevicesQuota = (quotaValue, field) => {
+	if (Object.keys(quotaValue || {}).some((name) => name !== "maxDevices")) {
+		throw ApiError.badRequest(`${field} 僅可使用 maxDevices（點數請改用 ${DI_POINTS_KEY}.maxPoints／${DO_POINTS_KEY}.maxPoints）`);
+	}
+	parseNonNegIntOrNull(quotaValue?.maxDevices, `${field}.maxDevices`);
+};
+
+const assertQuotaInput = (quotas, features, deploymentProfile) => {
 	if (quotas === undefined || quotas === null) return;
 	if (!isPlainObject(quotas)) {
 		throw ApiError.badRequest("quotas 必須為 object");
 	}
 
 	const featureSet = new Set(features);
+	const allowedHardware = new Set(getAllowedHardwareKeysByProfile(deploymentProfile));
 
 	for (const [key, quotaValue] of Object.entries(quotas)) {
 		const field = `quotas.${key}`;
 		if (key === LEGACY_POINTS_POOL_KEY) throw ApiError.badRequest(LEGACY_POOL_MESSAGE);
+		if (isLegacyFeatureDeviceKey(key)) throw ApiError.badRequest(LEGACY_FEATURE_DEVICE_MESSAGE);
 		if (quotaValue !== null && !isPlainObject(quotaValue)) {
 			throw ApiError.badRequest(`${field} 必須為 object 或 null`);
 		}
@@ -134,25 +156,35 @@ const assertQuotaInput = (quotas, features) => {
 			continue;
 		}
 
-		if (!featureSet.has(key)) {
-			throw ApiError.badRequest(`quotas 的 key 必須同時出現在 features[]：${key}`);
+		if (isHardwareQuotaKey(key)) {
+			if (!allowedHardware.has(key)) {
+				throw ApiError.badRequest(`此方案不可簽發硬體台數：${key}`);
+			}
+			assertMaxDevicesQuota(quotaValue, field);
+			continue;
 		}
-		if (Object.keys(quotaValue || {}).some((name) => name !== "maxDevices")) {
-			throw ApiError.badRequest(`${field} 僅可使用 maxDevices（點數請改用 ${DI_POINTS_KEY}.maxPoints／${DO_POINTS_KEY}.maxPoints）`);
+
+		if (key === MULTIMEDIA_KEY) {
+			if (!featureSet.has(MULTIMEDIA_KEY)) {
+				throw ApiError.badRequest(`quotas 的 key 必須同時出現在 features[]：${key}`);
+			}
+			assertMaxDevicesQuota(quotaValue, field);
+			continue;
 		}
-		if (isPointsPoolMember(key) && !isBlank(quotaValue?.maxDevices)) {
+
+		if (isPointsPoolMember(key)) {
 			throw ApiError.badRequest(`${field} 的點數請改用 ${DI_POINTS_KEY}.maxPoints／${DO_POINTS_KEY}.maxPoints`);
 		}
-		parseNonNegIntOrNull(quotaValue?.maxDevices, `${field}.maxDevices`);
+		throw ApiError.badRequest(`無效的配額鍵：${key}`);
 	}
 };
 
 /**
- * 驗證並整理 quotas：點數模組不保留個別配額，di_points／do_points 缺 maxPoints＝不限＝不輸出
+ * 驗證並整理 quotas：點數池缺 maxPoints＝不限＝不輸出；硬體鍵／資訊牆席次可獨立於 features[]（席次除外）
  * @returns {object|null}
  */
-export const validateQuotas = (quotas, features) => {
-	assertQuotaInput(quotas, features);
+export const validateQuotas = (quotas, features, deploymentProfile = "central") => {
+	assertQuotaInput(quotas, features, deploymentProfile);
 	if (!quotas) return null;
 
 	const normalized = {};
@@ -161,7 +193,7 @@ export const validateQuotas = (quotas, features) => {
 			if (!isBlank(quotaValue?.maxPoints)) normalized[key] = { maxPoints: quotaValue.maxPoints };
 			continue;
 		}
-		if (isPointsPoolMember(key)) continue;
+		if (!isHardwareQuotaKey(key) && key !== MULTIMEDIA_KEY) continue;
 		normalized[key] = { maxDevices: isBlank(quotaValue?.maxDevices) ? null : quotaValue.maxDevices };
 	}
 
@@ -171,7 +203,7 @@ export const validateQuotas = (quotas, features) => {
 /**
  * 建立／追加寫入前驗證 features／quotas。
  * - 主 LK 含 di_points／do_points 時，依部署方案開放方案內的所有點數模組。
- * - 副 LK 純加點時允許 features: []，僅輸出 di_points／do_points 配額。
+ * - 副 LK 純加點或只加硬體台數時允許 features: []。
  * - di_points／do_points 各自可留空（不輸出＝不限），有填時須為 0 或正整數。
  */
 export const prepareFeaturesAndQuotasForPersist = (
@@ -189,17 +221,19 @@ export const prepareFeaturesAndQuotasForPersist = (
 	}
 
 	const hasPoolInput = hasPointsPoolQuota(quotas);
+	const hasHardwareInput = hasHardwareQuota(quotas);
+	const allowEmpty = isExtension ? hasPoolInput || hasHardwareInput : hasPoolInput;
 	const selectedFeatures = assertFeaturesForProfile(
-		hasPoolInput && features === undefined ? [] : features,
+		(hasPoolInput || (isExtension && hasHardwareInput)) && features === undefined ? [] : features,
 		deploymentProfile,
 		emptyMessage,
-		{ allowEmpty: hasPoolInput }
+		{ allowEmpty }
 	);
 
 	const poolFeatures = getAllowedFeaturesByProfile(deploymentProfile).filter(isPointsPoolMember);
 	const grantedFeatures =
 		!isExtension && hasPoolInput ? [...new Set([...selectedFeatures, ...poolFeatures])] : selectedFeatures;
-	return { features: grantedFeatures, quotas: validateQuotas(quotas, grantedFeatures) };
+	return { features: grantedFeatures, quotas: validateQuotas(quotas, grantedFeatures, deploymentProfile) };
 };
 
 export const applyStaffApplicantFilter = (query, staffAcc) => {
@@ -387,15 +421,16 @@ export const applyLicenseKeysForAvailable = async (license, mode) => {
 /** 審核通過前再驗證一次 features／quotas（須為正式格式） */
 export const assertLicenseReadyForIssue = (license) => {
 	const isExtension = Boolean(license.parentLicenseKey || license.parentLicenseId);
-	const allowEmpty = isExtension && hasPointsPoolQuota(license.quotas);
+	const deploymentProfile = normalizeDeploymentProfile(license.deploymentProfile);
+	const allowEmpty = isExtension && (hasPointsPoolQuota(license.quotas) || hasHardwareQuota(license.quotas));
 	const features = assertFeaturesForProfile(
 		license.features,
-		normalizeDeploymentProfile(license.deploymentProfile),
+		deploymentProfile,
 		"必須指定至少一個授權模組",
 		{ allowEmpty }
 	);
 	license.features = features;
-	license.quotas = validateQuotas(license.quotas, features);
+	license.quotas = validateQuotas(license.quotas, features, deploymentProfile);
 };
 
 export const saveLicenseAttachment = async (license, attachment, orderNo) => {

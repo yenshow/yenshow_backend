@@ -16,7 +16,7 @@
 | 類型 | 識別方式 | 審核後產生 | 說明 |
 |---|---|---|---|
 | **主授權（主 LK）** | `parentLicenseKey === null && parentLicenseId === null` | `serialNumber` + `licenseKey` | 專案基底，綁定單一設備指紋 |
-| **副授權（副 LK）** | `parentLicenseKey` 或 `parentLicenseId` 有值 | 僅 `licenseKey`（無 SN） | 掛在主授權下，追加設備台數、DI／DO 點數或兩者 |
+| **副授權（副 LK）** | `parentLicenseKey` 或 `parentLicenseId` 有值 | 僅 `licenseKey`（無 SN） | 掛在主授權下，追加功能開關、硬體台數、資訊牆席次、DI／DO 點數 |
 
 狀態流轉：
 
@@ -37,15 +37,17 @@ pending（審核中） →（管理員審核）→ available（可啟用） →�
 | `deploymentProfile` | 名稱 | 可簽發鍵數 | 說明 |
 |---|---|---|---|
 | `central` | YSOP 中央管理平台 | 18 鍵 | **不含 `roll_call`（時段簽到）**；含 `fire_warning`（火災預警） |
-| `construction` | YSOS 工地管理平台 | 5 鍵 | `people_counting`、`environment`、`surveillance`、`vehicle_access`、`roll_call` |
+| `construction` | YSOS 工地管理平台 | 6 鍵 | `people_counting`、`environment`、`surveillance`、`vehicle_access`、`roll_call`、`fire_warning` |
 
 ### 2.1 功能鍵清單（全集 19 鍵）
 
+Feature 只當開關。台數改依硬體種類（§3）；唯一仍帶席次的 Feature 是 `multimedia`。
+
 | key | 中文名稱 | unit | YSOP | YSOS |
 |---|---|:---:|:---:|:---:|
-| `people_counting` | 門禁管理 | `devices` | ✓ | ✓ |
-| `roll_call` | 時段簽到 | `devices` | | ✓ |
-| `elevator` | 電梯管理 | `devices`（樓層偵測 DI 計入 DI 池） | ✓ | |
+| `people_counting` | 門禁管理 | `switch` | ✓ | ✓ |
+| `roll_call` | 時段簽到 | `switch` | | ✓ |
+| `elevator` | 電梯管理 | `switch`（樓層偵測 DI 計入 DI 池） | ✓ | |
 | `lighting` | 照明系統 | `pool` | ✓ | |
 | `hvac` | 空調系統 | `pool` | ✓ | |
 | `air_circulation` | 空氣循環 | `pool` | ✓ | |
@@ -53,39 +55,57 @@ pending（審核中） →（管理員審核）→ available（可啟用） →�
 | `power` | 電力系統 | `pool` | ✓ | |
 | `energy` | 能源管理系統 | `pool` | ✓ | |
 | `fire` | 消防系統 | `pool` | ✓ | |
-| `fire_warning` | 火災預警 | `devices` | ✓ | |
+| `fire_warning` | 火災預警 | `switch` | ✓ | ✓ |
 | `emergency_rescue` | 緊急求救 | `pool` | ✓ | |
 | `smoke_alarm` | 煙霧警報 | `pool` | ✓ | |
 | `environment` | 環境品質 | `pool` | ✓ | ✓ |
-| `surveillance` | 影像監控 | `devices` | ✓ | ✓ |
-| `vehicle_access` | 車輛進出 | `devices` | ✓ | ✓ |
+| `surveillance` | 影像監控 | `switch` | ✓ | ✓ |
+| `vehicle_access` | 車輛進出 | `switch` | ✓ | ✓ |
 | `multimedia` | 多媒體資訊牆席次 | `devices` | ✓ | |
-| `intercom` | 對講系統 | `devices` | ✓ | |
+| `intercom` | 對講系統 | `switch` | ✓ | |
 | `security` | 保全系統 | `pool` | ✓ | |
 
-### 2.2 新增主授權基本數量（`PROFILE_BASE_QUOTAS`）
+### 2.2 硬體台數鍵
 
-由目錄 API（`GET /api/crm/licenses/catalog` 的 `profiles[].defaults`）對外提供，管理後台與 CRM 新增主授權時依此預填；**切換方案時替換為新方案的預填值**（含 DI／DO 點數）；**追加副授權不預填**。
+硬體鍵是 `quotas` 保留鍵，不可放進 `features[]`。
 
-| 方案 | 預填設備（台） | DI 點數 | DO 點數 |
-|---|---|---|---|
-| YSOP（`central`） | 門禁管理 2、車輛進出 2、影像監控 2、電梯管理 2、對講系統 1、火災預警 1、多媒體資訊牆席次 1 | 16 | 2 |
-| YSOS（`construction`） | 門禁管理 2、時段簽到 2、車輛進出 2、影像監控 2 | 2 | 0 |
+| quota 鍵 | 顯示名 | YSOP | YSOS |
+|---|---|:---:|:---:|
+| `access_controllers` | 門禁機 | ✓ | ✓ |
+| `people_counting_cameras` | 人流攝影機 | ✓ | ✓ |
+| `lpr_cameras` | 車牌攝影機 | ✓ | ✓ |
+| `surveillance_cameras` | 監控攝影機 | ✓ | ✓ |
+| `fire_detection_cameras` | 火災檢測攝影機 | ✓ | ✓ |
+| `intercom_units` | 對講機 | ✓ | |
+| `elevator_controllers` | 梯控主機 | ✓ | |
+
+### 2.3 新增主授權基本數量（`PROFILE_BASE_FEATURES`／`PROFILE_BASE_QUOTAS`）
+
+由目錄 API（`GET /api/crm/licenses/catalog` 的 `profiles[].defaults`）對外提供，管理後台與 CRM 新增主授權時依此預填；**切換方案時替換為新方案的預填值**（含硬體台數與 DI／DO 點數）；**追加副授權不預填**。
+
+| 方案 | 預勾功能 | 預填硬體台數 | 資訊牆席次 | DI 點數 | DO 點數 |
+|---|---|---|---|---|---|
+| YSOP（`central`） | 門禁管理、車輛進出、影像監控、電梯管理、對講系統、火災預警、多媒體資訊牆 | 門禁機 2、人流攝影機 2、車牌攝影機 2、監控攝影機 2、火災檢測攝影機 1、對講機 1、梯控主機 2 | 1 | 16 | 2 |
+| YSOS（`construction`） | 門禁管理、時段簽到、車輛進出、影像監控、火災預警 | 門禁機 2、人流攝影機 2、車牌攝影機 2、監控攝影機 2、火災檢測攝影機 2 | — | 2 | 0 |
 
 ---
 
-## 3. 配額規則（設備台數 ＋ DI／DO 雙點數池）
+## 3. 配額規則（硬體台數 ＋ 資訊牆席次 ＋ DI／DO 雙點數池）
 
 | 類別 | Wire 格式 | 規則 |
 |---|---|---|
-| 設備台數（`unit === "devices"`） | `quotas[key].maxDevices` | 非負安全整數（`0` 或正整數）；省略／`null`＝不限。key 必在本次 `features[]` 內。 |
+| 硬體台數 | `quotas.{硬體鍵}.maxDevices` | 非負安全整數（`0` 或正整數）；省略／`null`＝不限。**不必**出現在 `features[]`。 |
+| 資訊牆席次 | `quotas.multimedia.maxDevices` | 同上；key 必在本次 `features[]` 內。 |
 | DI 點數池（保留鍵 `di_points`） | `quotas.di_points.maxPoints` | 數位輸入 DI、唯讀 AI、環境／能源參數、電梯樓層偵測 DI。不可放進 `features[]`。 |
 | DO 點數池（保留鍵 `do_points`） | `quotas.do_points.maxPoints` | 數位輸出 DO、可寫類比輸出 AO（空調設定溫度、風速）。不可放進 `features[]`。 |
 
-- **舊鍵 `points_pool` 已停用**：API 收到即回 `400`。既有資料庫舊授權請用 `npm run migrate-license-quotas`（`server/scripts/mongoDB/migrate-points-pool-to-di-do.js`）盤點與遷移。
-- **空白與 `0`**：空白／`null` 省略該鍵（不限）；`0` 保留送出（該池不允許任何點）。
+- **舊 Feature 台數鍵已停用**（`people_counting.maxDevices`、`surveillance.maxDevices` 等，`multimedia` 除外）：API 收到即回 `400`。
+- **舊鍵 `points_pool` 已停用**：API 收到即回 `400`。
+- **空白與 `0`**：空白／`null` 省略該鍵（不限）；`0` 保留送出（該項不允許任何台／點／席）。
 - **主 LK 填點數**：自動將該方案所有 `pool` 類功能補入 `features[]`。
-- **副 LK 純加點**：允許 `features: []` 搭配 `di_points`／`do_points`，持久化時保留 `features: []`，由 BA 逐池加總。
+- **主 LK 最低條件**：至少一個 Feature，或填了 DI／DO 任一值。硬體台數不能單獨構成主授權。
+- **副 LK**：允許 `features: []` 只追加硬體台數、只追加點數，或兩者；BA 端逐鍵加總。
+- 既有含舊 Feature 台數鍵的 LK：`npm run migrate-license-hardware-quotas` 盤點後依人工對照檔寫回同一張 LK（不自動換算）。
 
 ---
 
@@ -106,6 +126,21 @@ pending（審核中） →（管理員審核）→ available（可啟用） →�
 4. **離線簽章**：HMAC-SHA256（`server/utils/licenseSign.js`，頂層 key 排序）；先簽章成功才原子寫入 `active`。
 5. **統一錯誤格式**：由 `licenseApiErrorHandler` 輸出 `{ success: false, message, statusCode, code }`。
 
+啟用回應的 `quotas` 範例：
+
+```json
+{
+  "features": ["people_counting", "roll_call", "elevator", "lighting"],
+  "quotas": {
+    "access_controllers": { "maxDevices": 10 },
+    "people_counting_cameras": { "maxDevices": 4 },
+    "elevator_controllers": { "maxDevices": 2 },
+    "di_points": { "maxPoints": 400 },
+    "do_points": { "maxPoints": 120 }
+  }
+}
+```
+
 ---
 
 ## 5. 內部管理與 CRM 入口
@@ -115,4 +150,6 @@ pending（審核中） →（管理員審核）→ available（可啟用） →�
 | YenShow 管理後台 | `/api/users/licenses*` | 後台帳號登入（staff／admin） |
 | CRM 系統串接 | `/api/crm/licenses*` | Bearer Token ＋ IP 白名單 ＋ `X-Crm-Actor-*` ＋ `Idempotency-Key` |
 
-PDF 證書（`server/utils/baSystemLicensePdf.js`）與 Email 通知（`server/services/emailService.js`）皆依最新 DI／DO 雙點數池格式輸出。
+PDF 證書（`server/utils/baSystemLicensePdf.js`）與 Email 通知（`server/services/emailService.js`）依功能開關、硬體台數、資訊牆席次與 DI／DO 點數池輸出。
+
+報價／合約改為逐項列硬體台數；範本不在本 repo。

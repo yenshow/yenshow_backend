@@ -70,40 +70,78 @@
       </div>
     </div>
 
-    <fieldset v-if="deviceFeatures.length" class="min-w-0">
+    <fieldset v-if="formRows.length" class="min-w-0">
       <legend class="mb-2 font-semibold">
-        {{ isExtension ? '設備模組與追加台數' : '設備模組與台數' }}
+        {{ isExtension ? '追加功能模組與台數' : '功能模組與台數' }}
       </legend>
+      <p class="mb-2 text-xs leading-relaxed opacity-75">
+        {{
+          isExtension
+            ? '勾選要追加的功能，並在同一列填寫台數或席次（空白＝不追加該項，0＝不允許）；各授權台數將逐鍵加總。'
+            : '勾選功能後，可在同一列直接填寫台數或席次。空白＝不限，0＝不允許。'
+        }}
+      </p>
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div
-          v-for="feature in deviceFeatures"
-          :key="feature.value"
+          v-for="row in formRows"
+          :key="row.key"
           class="flex min-h-12 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-sm"
-          :class="featureClass(feature.value)"
+          :class="[rowClass(row), row.hardware.length > 1 ? 'sm:col-span-2' : '']"
         >
-          <label class="flex flex-1 cursor-pointer items-center gap-2 self-stretch">
+          <label
+            v-if="row.feature"
+            class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch"
+          >
             <input
               v-model="selectedFeatures"
               type="checkbox"
-              :value="feature.value"
+              :value="row.feature.value"
               class="accent-sky-500"
             />
             <span>
-              {{ feature.label }}
-              <small v-if="existingFeatures.includes(feature.value)" class="ml-1 opacity-70"
+              {{ row.feature.label }}
+              <small v-if="existingFeatures.includes(row.feature.value)" class="ml-1 opacity-70"
                 >已授權</small
               >
             </span>
           </label>
-          <label v-if="quotaDraft[feature.value]" class="inline-flex items-center gap-1">
+          <span v-else class="min-w-0 font-medium">{{ row.hardwareLabel }}</span>
+
+          <label
+            v-if="row.feature && isSeatFeature(row.feature.value) && quotaDraft[row.feature.value]"
+            class="inline-flex items-center gap-1"
+          >
             <input
-              v-model="quotaDraft[feature.value].maxDevices"
+              v-model="quotaDraft[row.feature.value].maxDevices"
               type="number"
               min="0"
               step="1"
               inputmode="numeric"
               placeholder="不限"
-              :aria-label="feature.label + (isExtension ? '追加台數' : '台數')"
+              :aria-label="row.feature.label + (isExtension ? '追加席次' : '席次')"
+              class="w-16 rounded border px-2 py-1 text-right"
+              :class="inputClass"
+            />
+            <span class="text-xs opacity-75">席</span>
+          </label>
+
+          <label
+            v-for="hardware in row.hardware"
+            :key="hardware.key"
+            class="flex shrink-0 items-center gap-1"
+          >
+            <span v-if="row.hardware.length > 1" class="text-xs opacity-75">
+              {{ hardware.label }}
+            </span>
+            <input
+              :id="`${poolId}-${hardware.key}`"
+              v-model="hardwareModels[hardware.key].value"
+              type="number"
+              min="0"
+              step="1"
+              inputmode="numeric"
+              placeholder="不限"
+              :aria-label="hardware.label + (isExtension ? '追加台數' : '台數')"
               class="w-16 rounded border px-2 py-1 text-right"
               :class="inputClass"
             />
@@ -118,8 +156,12 @@
 <script setup>
 import { computed, useId } from 'vue'
 import {
+  HARDWARE_QUOTA_FIELDS,
   POINTS_POOL_FIELDS,
+  getAllowedHardwareKeysByProfile,
+  getFeatureHardwareKeys,
   isPointsPoolMember,
+  isSeatFeature,
   usesPointsPool,
 } from '@/enums/baLicenseFeatures'
 
@@ -128,6 +170,7 @@ const props = defineProps({
   existingFeatures: { type: Array, default: () => [] },
   conditionalClass: { type: Function, required: true },
   isExtension: { type: Boolean, default: false },
+  deploymentProfile: { type: String, default: 'central' },
 })
 
 const selectedFeatures = defineModel('selectedFeatures', { type: Array, required: true })
@@ -154,9 +197,60 @@ const poolModels = Object.fromEntries(
   ]),
 )
 
-const deviceFeatures = computed(() =>
+const hardwareModels = Object.fromEntries(
+  HARDWARE_QUOTA_FIELDS.map(({ key }) => [
+    key,
+    computed({
+      get: () => quotaDraft.value[key]?.maxDevices ?? '',
+      set: (maxDevices) => {
+        quotaDraft.value[key] = { maxDevices }
+      },
+    }),
+  ]),
+)
+
+const switchFeatures = computed(() =>
   props.features.filter(({ value }) => !isPointsPoolMember(value)),
 )
+
+const hardwareByKey = computed(() => {
+  const allowed = new Set(getAllowedHardwareKeysByProfile(props.deploymentProfile))
+  return Object.fromEntries(
+    HARDWARE_QUOTA_FIELDS.filter(({ key }) => allowed.has(key)).map((hardware) => [
+      hardware.key,
+      hardware,
+    ]),
+  )
+})
+
+const formRows = computed(() => {
+  const attached = new Set()
+  const rows = []
+
+  for (const feature of switchFeatures.value) {
+    const hardware = getFeatureHardwareKeys(feature.value)
+      .map((key) => hardwareByKey.value[key])
+      .filter(Boolean)
+    hardware.forEach(({ key }) => attached.add(key))
+    rows.push({
+      key: `feature-${feature.value}`,
+      feature,
+      hardware,
+    })
+  }
+
+  for (const hardware of Object.values(hardwareByKey.value)) {
+    if (attached.has(hardware.key)) continue
+    rows.push({
+      key: `hardware-${hardware.key}`,
+      hardware: [hardware],
+      hardwareLabel: hardware.label,
+    })
+  }
+
+  return rows
+})
+
 const poolId = useId()
 const poolTitle = computed(() => (props.isExtension ? '追加 DI／DO 點數池' : 'DI／DO 點數池上限'))
 
@@ -164,10 +258,12 @@ const poolItemClass = computed(() =>
   props.conditionalClass('border-sky-800/60 bg-[#1f2732]/60', 'border-sky-200 bg-white/80'),
 )
 
-const featureClass = (value) =>
-  selectedFeatures.value.includes(value)
-    ? props.conditionalClass('border-sky-600 bg-sky-950/35', 'border-sky-400 bg-sky-50')
-    : props.conditionalClass('border-gray-600 bg-[#2A3441]', 'border-slate-300 bg-white')
+const rowClass = (row) => {
+  if (row.feature && selectedFeatures.value.includes(row.feature.value)) {
+    return props.conditionalClass('border-sky-600 bg-sky-950/35', 'border-sky-400 bg-sky-50')
+  }
+  return props.conditionalClass('border-gray-600 bg-[#2A3441]', 'border-slate-300 bg-white')
+}
 
 const inputClass = computed(() =>
   props.conditionalClass('border-gray-600 bg-[#1f2732]', 'border-slate-300 bg-white'),

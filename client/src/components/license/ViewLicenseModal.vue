@@ -121,31 +121,55 @@
         </div>
 
         <div>
-          <label class="block theme-text mb-2">授權功能模組</label>
-          <div class="grid grid-cols-2 gap-2">
+          <label class="block theme-text mb-2">授權功能與台數</label>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div
-              v-for="feat in orderedDisplayFeatures"
-              :key="feat"
-              class="flex items-center gap-2 px-3 py-2 rounded-lg border transition"
-              :class="
+              v-for="row in displayRows"
+              :key="row.key"
+              class="flex min-h-12 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg border px-3 py-2"
+              :class="[
                 conditionalClass(
                   'border-indigo-500 bg-indigo-500/10',
                   'border-indigo-300 bg-indigo-50',
-                )
-              "
+                ),
+                row.counts.length > 1 ? 'sm:col-span-2' : '',
+              ]"
             >
-              <input
-                type="checkbox"
-                class="accent-indigo-500"
-                :checked="true"
-                disabled
-                tabindex="-1"
-                aria-label="已授權功能模組"
-              />
-              <span class="theme-text">{{ getFeatureLabel(feat) }}</span>
+              <div class="flex min-w-0 flex-1 items-center gap-2">
+                <input
+                  v-if="row.feature"
+                  type="checkbox"
+                  class="accent-indigo-500"
+                  :checked="true"
+                  disabled
+                  tabindex="-1"
+                  aria-label="已授權功能模組"
+                />
+                <span class="theme-text">{{ row.label }}</span>
+              </div>
+              <div
+                v-for="count in row.counts"
+                :key="count.key"
+                class="flex shrink-0 items-center gap-1"
+              >
+                <span v-if="count.label" class="text-xs opacity-75 theme-text">{{
+                  count.label
+                }}</span>
+                <div
+                  class="min-w-[4.5rem] px-3 py-1.5 rounded-lg border text-center font-mono text-sm"
+                  :class="
+                    conditionalClass(
+                      'bg-[#1f2732] border-gray-600 theme-text',
+                      'bg-white border-slate-300',
+                    )
+                  "
+                >
+                  {{ count.value }}
+                </div>
+              </div>
             </div>
             <div
-              v-if="orderedDisplayFeatures.length === 0"
+              v-if="displayRows.length === 0"
               class="opacity-50 theme-text col-span-full"
             >
               —
@@ -153,31 +177,9 @@
           </div>
         </div>
 
-        <div>
-          <label class="block theme-text mb-2">配額詳情（台數／點數）</label>
+        <div v-if="visiblePointsPools.length">
+          <label class="block theme-text mb-2">DI／DO 點數</label>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <div
-              v-for="feat in quotaDisplayFeatures"
-              :key="feat"
-              class="flex items-center justify-between gap-3 px-4 py-3 rounded-lg border"
-              :class="readonlyBoxClass"
-            >
-              <div class="theme-text text-sm">
-                {{ getFeatureLabel(feat) }}
-                <span class="opacity-70">（{{ getQuotaFieldLabel(feat) }}）</span>
-              </div>
-              <div
-                class="min-w-[7rem] px-3 py-1.5 rounded-lg border text-center font-mono text-sm"
-                :class="
-                  conditionalClass(
-                    'bg-[#1f2732] border-gray-600 theme-text',
-                    'bg-white border-slate-300',
-                  )
-                "
-              >
-                {{ formatQuotaDisplay(feat, displayQuotas[feat]) }}
-              </div>
-            </div>
             <div
               v-for="pool in visiblePointsPools"
               :key="pool.key"
@@ -199,12 +201,6 @@
               >
                 {{ formatPointsPoolDisplay(displayQuotas[pool.key]) }}
               </div>
-            </div>
-            <div
-              v-if="orderedDisplayFeatures.length === 0 && visiblePointsPools.length === 0"
-              class="theme-text text-sm opacity-50 col-span-full"
-            >
-              —
             </div>
           </div>
         </div>
@@ -281,12 +277,18 @@
 <script setup>
 import { computed } from 'vue'
 import {
+  HARDWARE_QUOTA_FIELDS,
   POINTS_POOL_FIELDS,
+  formatHardwareQuotaDisplay,
+  formatMaxDevicesDisplay,
   formatPointsPoolDisplay,
   formatQuotaDisplay,
-  getQuotaFieldLabel,
+  getAllowedHardwareKeysByProfile,
+  getFeatureHardwareKeys,
+  hasHardwareQuota,
   hasPointsPoolScope,
   isPointsPoolMember,
+  isSeatFeature,
 } from '@/enums/baLicenseFeatures'
 import { getLicenseAttachmentUrlMeta } from '@/utils/licenseAttachment.js'
 import { getLicenseStatusText } from '@/utils/licenseLabels.js'
@@ -343,13 +345,87 @@ const displayQuotas = computed(() => {
 const visiblePointsPools = computed(() =>
   hasPointsPoolScope(displayFeatures.value, displayQuotas.value) ? POINTS_POOL_FIELDS : [],
 )
-const quotaDisplayFeatures = computed(() =>
-  orderedDisplayFeatures.value.filter((feature) => !isPointsPoolMember(feature)),
-)
 
 const isExtensionLicense = computed(() =>
   Boolean(src.value?.parentLicenseKey || src.value?.parentLicenseId),
 )
+
+const useLegacyFeatureDevices = computed(() => {
+  const quotas = displayQuotas.value
+  if (hasHardwareQuota(quotas)) return false
+  return orderedDisplayFeatures.value.some((key) => quotas[key]?.maxDevices != null)
+})
+
+const hardwareByKey = computed(() => {
+  const allowed = new Set(getAllowedHardwareKeysByProfile(src.value?.deploymentProfile || 'central'))
+  return Object.fromEntries(
+    HARDWARE_QUOTA_FIELDS.filter(({ key }) => allowed.has(key) || displayQuotas.value[key]).map(
+      (hardware) => [hardware.key, hardware],
+    ),
+  )
+})
+
+const displayRows = computed(() => {
+  const quotas = displayQuotas.value
+  const attached = new Set()
+  const rows = []
+  const extensionSuffix = isExtensionLicense.value ? '（追加）' : ''
+
+  for (const featureKey of orderedDisplayFeatures.value) {
+    const counts = []
+    if (isSeatFeature(featureKey)) {
+      counts.push({
+        key: 'multimedia',
+        value: formatQuotaDisplay('multimedia', quotas.multimedia),
+      })
+    } else if (useLegacyFeatureDevices.value && quotas[featureKey]?.maxDevices != null) {
+      counts.push({
+        key: featureKey,
+        value: formatMaxDevicesDisplay(quotas[featureKey], '台'),
+      })
+    } else if (!isPointsPoolMember(featureKey)) {
+      const hardwareKeys = getFeatureHardwareKeys(featureKey).filter((hardwareKey) => {
+        if (!hardwareByKey.value[hardwareKey]) return false
+        return !(isExtensionLicense.value && !quotas[hardwareKey])
+      })
+      const showHardwareLabel = hardwareKeys.length > 1
+      for (const hardwareKey of hardwareKeys) {
+        attached.add(hardwareKey)
+        counts.push({
+          key: hardwareKey,
+          label: showHardwareLabel ? hardwareByKey.value[hardwareKey].label : '',
+          value: formatHardwareQuotaDisplay(quotas[hardwareKey]),
+        })
+      }
+    }
+
+    rows.push({
+      key: `feature-${featureKey}`,
+      feature: featureKey,
+      label: `${props.getFeatureLabel(featureKey)}${extensionSuffix}`,
+      counts,
+    })
+  }
+
+  if (!useLegacyFeatureDevices.value) {
+    for (const hardware of Object.values(hardwareByKey.value)) {
+      if (attached.has(hardware.key)) continue
+      if (isExtensionLicense.value && !quotas[hardware.key]) continue
+      rows.push({
+        key: `hardware-${hardware.key}`,
+        label: `${hardware.label}${extensionSuffix}`,
+        counts: [
+          {
+            key: hardware.key,
+            value: formatHardwareQuotaDisplay(quotas[hardware.key]),
+          },
+        ],
+      })
+    }
+  }
+
+  return rows
+})
 
 const handleClose = () => emit('close')
 </script>

@@ -1,0 +1,372 @@
+[
+  {
+    "id": "69d4ce6cb2ec3182dfded954",
+    "licenseKey": "752E-833F-BABE-0894",
+    "customerName": "工地管理測試",
+    "orderNumber": null,
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 2,
+      "surveillance": 4
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "69d4ce7fb2ec3182dfded964",
+    "licenseKey": "F8A8-78A5-849E-0B6C",
+    "customerName": "工地管理測試",
+    "orderNumber": null,
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 2,
+      "surveillance": 6,
+      "vehicle_access": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "69d5bc27d7e3f1a4a46bc37e",
+    "licenseKey": "D729-6A45-50E3-B6A8",
+    "customerName": "離線測試",
+    "orderNumber": null,
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 2,
+      "surveillance": 4,
+      "vehicle_access": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "69dda9866e4f3b000538adaf",
+    "licenseKey": "608D-786B-AEEA-7F53",
+    "customerName": "中央監控測試",
+    "orderNumber": null,
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 2,
+      "surveillance": 4,
+      "vehicle_access": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "69ddaed36e4f3b000538c927",
+    "licenseKey": "44E2-D1E7-DB19-6F7A",
+    "customerName": "中央監控測試",
+    "orderNumber": null,
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 2,
+      "surveillance": 16
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "69e82f1d13e6d8debbd39cba",
+    "licenseKey": "B4DE-6DB8-8F13-F86C",
+    "customerName": "中央監控測試",
+    "orderNumber": null,
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 20
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a0eb8070e0bb1a27f68391b",
+    "licenseKey": "1C6A-8D10-9B8D-6E32",
+    "customerName": "鉅⽲科技有限公司",
+    "orderNumber": "S01028",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a0ebf2af8f77e29ce8a13e7",
+    "licenseKey": "CEDE-F65F-56C6-0B9E",
+    "customerName": "鉅⽲科技有限公司",
+    "orderNumber": "S01028",
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a0fd03aab67d86bf49a5c36",
+    "licenseKey": "B3DB-39C9-03E4-872C",
+    "customerName": "鉅禾測試02",
+    "orderNumber": "S052226",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 2,
+      "surveillance": 4,
+      "vehicle_access": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a38f1944d59632bdf9f2dd8",
+    "licenseKey": "47ED-D0B3-43F4-3348",
+    "customerName": "金儀_展示記者會",
+    "orderNumber": "S01177",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a3b4cbe4d59632bdfa8552c",
+    "licenseKey": "EC75-CEB1-3442-DC4B",
+    "customerName": "中央監控測試",
+    "orderNumber": "YSOP-06",
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "elevator": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a460aaa4d59632bdfd19f63",
+    "licenseKey": "DF42-BA52-CFE4-6E0D",
+    "customerName": "金儀_展示記者會",
+    "orderNumber": "S0117702",
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "people_counting": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a6993fc3f94066ae3afca4f",
+    "licenseKey": "0EF2-B7DB-DD1D-1EA5",
+    "customerName": "中壢人流展示",
+    "orderNumber": "S20260729",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6a69c0303f94066ae3b061ad",
+    "licenseKey": "26F9-E62C-2E25-A56B",
+    "customerName": "中壢人流展示",
+    "orderNumber": "S2026072901",
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "surveillance": 4,
+      "vehicle_access": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6acef3bfdd6c1890842dc366",
+    "licenseKey": "23F2-5452-B4C2-55FB",
+    "customerName": "祥懋資訊有限公司",
+    "orderNumber": "Q-2026-0008-V2",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "roll_call": 1
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6ad1b6cef1552ce943d3d310",
+    "licenseKey": "D9FE-B34E-7B2A-503E",
+    "customerName": "藍鳥人臉攝影機測試",
+    "orderNumber": "test20261016",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6ad5e527f1552ce943e37431",
+    "licenseKey": "CCDF-BCF3-89E5-0C2D",
+    "customerName": "藍鳥人臉攝影機測試",
+    "orderNumber": "test20261019",
+    "isExtension": true,
+    "legacyFeatureDevices": {
+      "surveillance": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6b0e79b2875dfc10b925dfd9",
+    "licenseKey": "E437-371E-0389-D710",
+    "customerName": "祥懋資訊有限公司",
+    "orderNumber": "Q-2026-0131",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 1
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6b0fd91d875dfc10b9319732",
+    "licenseKey": "94AE-CFF8-DCCE-57E8",
+    "customerName": "合碩生技股份有限公司",
+    "orderNumber": "Q-2026-0115",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 1
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6b12725627b7188ec6c1871c",
+    "licenseKey": "84C5-4A12-CAF8-DB71",
+    "customerName": "全暐企業(元睿資訊)",
+    "orderNumber": "S00526",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 1
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  },
+  {
+    "id": "6b2b4731c451501bb23f0866",
+    "licenseKey": "FE0F-A3B6-672F-4BED",
+    "customerName": "小時代 7",
+    "orderNumber": "S261223",
+    "isExtension": false,
+    "legacyFeatureDevices": {
+      "people_counting": 15,
+      "elevator": 2,
+      "vehicle_access": 2
+    },
+    "access_controllers": null,
+    "people_counting_cameras": null,
+    "lpr_cameras": null,
+    "surveillance_cameras": null,
+    "fire_detection_cameras": null,
+    "intercom_units": null,
+    "elevator_controllers": null
+  }
+]

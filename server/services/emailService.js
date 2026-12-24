@@ -5,9 +5,12 @@ import User from "../models/user.js";
 import {
 	DI_POINTS_KEY,
 	DO_POINTS_KEY,
+	HARDWARE_QUOTA_KEYS,
+	formatHardwareQuotaDisplay,
 	formatPointsPoolDisplay,
 	formatQuotaDisplay,
 	getFeatureLabel,
+	getHardwareQuotaLabel,
 	hasPointsPoolScope
 } from "../constants/baLicenseFeatures.js";
 // --- Resend 設定 ---
@@ -54,16 +57,23 @@ const formatLicenseDate = (value) => {
 
 const formatDeploymentProfile = (profile) => DEPLOYMENT_PROFILE_LABELS[profile] || DEPLOYMENT_PROFILE_LABELS.central;
 
-/** 依 features[] 列模組，顯示台數／點數 */
+/** 依 features[]、硬體鍵、點數池列出授權內容 */
 const buildFeatureQuotaRows = (features, quotas, { isExtension = false } = {}) => {
 	const list = Array.isArray(features) ? features : [];
 	const quotaMap = quotas || {};
+	const suffix = isExtension ? "（追加）" : "";
 	const rows = list.map((key) => ({
 		module: getFeatureLabel(key),
 		quota: formatQuotaDisplay(key, quotaMap[key])
 	}));
+	for (const key of HARDWARE_QUOTA_KEYS) {
+		if (!quotaMap[key]) continue;
+		rows.push({
+			module: `${getHardwareQuotaLabel(key)}${suffix}`,
+			quota: formatHardwareQuotaDisplay(quotaMap[key])
+		});
+	}
 	if (!hasPointsPoolScope(list, quotaMap)) return rows;
-	const suffix = isExtension ? "（追加）" : "";
 	return [
 		...rows,
 		{ module: `DI 點數池${suffix}`, quota: formatPointsPoolDisplay(quotaMap[DI_POINTS_KEY]) },
@@ -72,14 +82,14 @@ const buildFeatureQuotaRows = (features, quotas, { isExtension = false } = {}) =
 };
 
 const buildFeatureQuotaTableHtml = (rows) => {
-	if (!rows.length) return "<p><strong>模組與授權配額（台數／點數）：</strong>—</p>";
+	if (!rows.length) return "<p><strong>模組與授權配額（硬體台數／席次／點數）：</strong>—</p>";
 	const trs = rows.map((r) => `<tr><td>${r.module}</td><td>${r.quota}</td></tr>`).join("");
-	return `<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;margin:12px 0"><thead><tr><th align="left">模組</th><th align="left">台數／點數</th></tr></thead><tbody>${trs}</tbody></table>`;
+	return `<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;margin:12px 0"><thead><tr><th align="left">模組</th><th align="left">配額</th></tr></thead><tbody>${trs}</tbody></table>`;
 };
 
 const buildFeatureQuotaTableText = (rows) => {
-	if (!rows.length) return "模組與授權配額（台數／點數）：—\n";
-	return ["模組 | 台數／點數", ...rows.map((r) => `${r.module} | ${r.quota}`)].join("\n") + "\n";
+	if (!rows.length) return "模組與授權配額（硬體台數／席次／點數）：—\n";
+	return ["模組 | 配額", ...rows.map((r) => `${r.module} | ${r.quota}`)].join("\n") + "\n";
 };
 
 const licenseAdminLink = () => {

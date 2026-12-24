@@ -13,6 +13,7 @@
     "export-users": "node scripts/mongoDB/export-users.js",
     "migrate-documents": "node scripts/mongoDB/migrate-documents-to-by-lang.js",
     "migrate-license-quotas": "node scripts/mongoDB/migrate-points-pool-to-di-do.js",
+    "migrate-license-hardware-quotas": "node scripts/mongoDB/migrate-feature-devices-to-hardware.js",
 		"fix-license-indexes": "node scripts/fix-license-indexes.js"
   },
   "keywords": [],
